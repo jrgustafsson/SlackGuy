@@ -1,0 +1,266 @@
+import asyncio
+import json
+import logging
+import re
+import uuid
+
+from slack_bolt import App
+
+from src.knowledge.crud import (
+    list_learnings_sync,
+    soft_delete_learning_sync,
+    update_learning_sync,
+)
+from src.knowledge.ingestion import ingest_learning
+from src.knowledge.intent import classify_intent
+from src.knowledge.retrieval import (
+    answer_question,
+    catchup,
+    discover_relationships,
+)
+from src.slack.formatters import (
+    answer_blocks,
+    error_block,
+    help_blocks,
+    learning_confirmation,
+    learning_list_blocks,
+)
+
+logger = logging.getLogger(__name__)
+
+# Regex to strip bot mention from message text
+BOT_MENTION_RE = re.compile(r"<@[A-Z0-9]+>\s*")
+# Regex patterns for commands
+UPDATE_RE = re.compile(r'update\s+learning\s+([a-f0-9-]+)\s+"(.+)"', re.IGNORECASE)
+DELETE_RE = re.compile(r"delete\s+learning\s+([a-f0-9-]+)", re.IGNORECASE)
+SEARCH_RE = re.compile(r'(?:list|search)\s+learnings?\s+about\s+"?(.+?)"?\s*$', re.IGNORECASE)
+CATCHUP_RE = re.compile(r'catch\s*(?:me\s+)?up\s+(?:on\s+)?"?(.+?)"?\s*$', re.IGNORECASE)
+CONNECT_RE = re.compile(
+    r"what\s+connects?\s+(.+?)\s+(?:to|and|with)\s+(.+?)[\?\s]*$", re.IGNORECASE
+)
+
+
+def _clean_message(text: str) -> str:
+    return BOT_MENTION_RE.sub("", text).strip()
+
+
+def _say_blocks(say, blocks: list[dict], thread_ts: str | None = None, fallback: str = " "):
+    say(blocks=blocks, text=fallback, thread_ts=thread_ts)
+
+
+def _run_async(coro):
+    from src.async_loop import run_async
+    return run_async(coro)
+
+
+def register_handlers(app: App):
+    @app.event("app_mention")
+    def handle_mention(event, say):
+        _handle_message(event, say, scope="global")
+
+    @app.event("message")
+    def handle_dm(event, say):
+        if event.get("channel_type") == "im":
+            _handle_message(event, say, scope="private")
+
+    @app.action("learning_details")
+    def handle_learning_details(ack, body, say):
+        ack()
+        # Details button clicked - could expand in future
+        learning_id = body["actions"][0]["value"]
+        say(f"Learning ID: `{learning_id}`")
+
+    @app.event("reaction_added")
+    def handle_reaction(event, client):
+        reaction = event.get("reaction", "")
+        item = event.get("item", {})
+        if reaction in ("+1", "thumbsup"):
+            _log_feedback(item, 1)
+        elif reaction in ("-1", "thumbsdown"):
+            _log_feedback(item, -1)
+
+
+def _handle_message(event: dict, say, scope: str):
+    raw_text = event.get("text", "")
+    text = _clean_message(raw_text)
+    user_id = event.get("user", "")
+    channel_id = event.get("channel", "")
+    thread_ts = event.get("thread_ts") or event.get("ts")
+    msg_ts = event.get("ts")
+
+    if not text:
+        return
+
+    logger.info("Processing message from %s: %s", user_id, text[:100])
+
+    intent = classify_intent(text)
+    logger.info("Intent: %s", intent)
+
+    try:
+        if intent == "COMMAND:HELP" or intent == "UNKNOWN":
+            _say_blocks(say, help_blocks(), thread_ts, "KnowledgeBot Help")
+
+        elif intent == "COMMAND:LIST":
+            _handle_list(text, user_id, channel_id, say, thread_ts)
+
+        elif intent == "COMMAND:SEARCH":
+            _handle_search(text, user_id, channel_id, say, thread_ts)
+
+        elif intent == "COMMAND:UPDATE":
+            _handle_update(text, user_id, say, thread_ts)
+
+        elif intent == "COMMAND:DELETE":
+            _handle_delete(text, user_id, say, thread_ts)
+
+        elif intent == "COMMAND:CATCHUP":
+            _handle_catchup(text, user_id, channel_id, say, thread_ts)
+
+        elif intent == "COMMAND:EXPORT":
+            _handle_export(user_id, say, thread_ts)
+
+        elif intent == "QUESTION":
+            _handle_question(text, user_id, channel_id, say, thread_ts)
+
+        elif intent == "LEARNING":
+            _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts)
+
+        else:
+            _say_blocks(say, help_blocks(), thread_ts, "KnowledgeBot Help")
+
+    except Exception:
+        logger.exception("Error handling message")
+        _say_blocks(say, error_block("Something went wrong. Please try again."), thread_ts, "Error")
+
+
+def _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts):
+    say(text=":hourglass_flowing_sand: Processing your learning...", thread_ts=thread_ts)
+    learning = _run_async(
+        ingest_learning(
+            text=text,
+            author_id=user_id,
+            channel_id=channel_id,
+            source_msg_ts=msg_ts,
+            scope=scope,
+        )
+    )
+    summary = text if len(text) <= 100 else text[:97] + "..."
+    _say_blocks(say, learning_confirmation(learning, summary), thread_ts, f"Learned: {summary}")
+
+
+def _handle_question(text, user_id, channel_id, say, thread_ts):
+    # Check for relationship query
+    connect_match = CONNECT_RE.search(text)
+    if connect_match:
+        entity_a = connect_match.group(1).strip()
+        entity_b = connect_match.group(2).strip()
+        say(text=":mag: Searching for connections...", thread_ts=thread_ts)
+        answer = _run_async(discover_relationships(entity_a, entity_b, user_id, channel_id))
+        _say_blocks(say, answer_blocks(answer), thread_ts, answer)
+        return
+
+    with_sources = "with sources" in text.lower()
+    cleaned = text.lower().replace("with sources", "").strip()
+
+    say(text=":mag: Searching the knowledge base...", thread_ts=thread_ts)
+    answer = _run_async(
+        answer_question(
+            question=cleaned if cleaned != text.lower() else text,
+            user_id=user_id,
+            channel_id=channel_id,
+            with_sources=with_sources,
+        )
+    )
+    _say_blocks(say, answer_blocks(answer), thread_ts, answer)
+
+
+def _handle_list(text, user_id, channel_id, say, thread_ts):
+    if "my" in text.lower():
+        learnings = list_learnings_sync(author_id=user_id, limit=10)
+        title = "Your Learnings"
+    else:
+        learnings = list_learnings_sync(channel_id=channel_id, limit=10)
+        title = "Recent Learnings"
+    _say_blocks(say, learning_list_blocks(learnings, title), thread_ts, title)
+
+
+def _handle_search(text, user_id, channel_id, say, thread_ts):
+    match = SEARCH_RE.search(text)
+    if not match:
+        say(text='Usage: `list learnings about "topic"`', thread_ts=thread_ts)
+        return
+    search_term = match.group(1)
+    learnings = list_learnings_sync(search_text=search_term, limit=10)
+    _say_blocks(say, learning_list_blocks(learnings, f'Learnings about "{search_term}"'), thread_ts, f'Learnings about "{search_term}"')
+
+
+def _handle_update(text, user_id, say, thread_ts):
+    match = UPDATE_RE.search(text)
+    if not match:
+        say(text='Usage: `update learning <id> "new text"`', thread_ts=thread_ts)
+        return
+    try:
+        learning_id = uuid.UUID(match.group(1))
+    except ValueError:
+        _say_blocks(say, error_block("Invalid learning ID."), thread_ts, "Invalid learning ID")
+        return
+    new_text = match.group(2)
+    result = update_learning_sync(learning_id=learning_id, new_text=new_text, author_id=user_id)
+    if result is None:
+        _say_blocks(say, error_block("Learning not found or you don't have permission to update it."), thread_ts, "Not found or unauthorized")
+    else:
+        say(text=f":white_check_mark: Learning updated. New ID: `{result.id}`", thread_ts=thread_ts)
+
+
+def _handle_delete(text, user_id, say, thread_ts):
+    match = DELETE_RE.search(text)
+    if not match:
+        say(text="Usage: `delete learning <id>`", thread_ts=thread_ts)
+        return
+    try:
+        learning_id = uuid.UUID(match.group(1))
+    except ValueError:
+        _say_blocks(say, error_block("Invalid learning ID."), thread_ts, "Invalid learning ID")
+        return
+    success = soft_delete_learning_sync(learning_id, user_id)
+    if success:
+        say(text=":white_check_mark: Learning deleted.", thread_ts=thread_ts)
+    else:
+        _say_blocks(say, error_block("Learning not found or you don't have permission to delete it."), thread_ts, "Not found or unauthorized")
+
+
+def _handle_catchup(text, user_id, channel_id, say, thread_ts):
+    match = CATCHUP_RE.search(text)
+    if not match:
+        say(text='Usage: `catch me up on "topic"`', thread_ts=thread_ts)
+        return
+    topic = match.group(1)
+    say(text=f":books: Preparing briefing on *{topic}*...", thread_ts=thread_ts)
+    answer = _run_async(catchup(topic, user_id, channel_id))
+    _say_blocks(say, answer_blocks(answer), thread_ts, answer)
+
+
+def _handle_export(user_id, say, thread_ts):
+    learnings = list_learnings_sync(limit=1000)
+    data = [
+        {
+            "id": str(lr.id),
+            "text": lr.original_text,
+            "author": lr.author_name or lr.author_id,
+            "scope": lr.scope,
+            "created_at": lr.created_at.isoformat(),
+        }
+        for lr in learnings
+    ]
+    export_json = json.dumps(data, indent=2)
+    if len(export_json) > 3000:
+        say(
+            text=f"Export contains {len(data)} learnings. Here are the first entries:\n```{export_json[:2500]}...```",
+            thread_ts=thread_ts,
+        )
+    else:
+        say(text=f"```{export_json}```", thread_ts=thread_ts)
+
+
+def _log_feedback(item: dict, value: int):
+    logger.info("Feedback %+d on message %s in %s", value, item.get("ts"), item.get("channel"))
+    # Could update QueryLog feedback here if we track message ts -> query mapping
