@@ -8,6 +8,41 @@ from src.graph.client import add_episode
 
 logger = logging.getLogger(__name__)
 
+# Episodes longer than this are split into paragraphs for better extraction
+_CHUNK_THRESHOLD = 1500
+
+
+def _split_into_chunks(text: str) -> list[str]:
+    """Split long text into paragraph-sized chunks for better Graphiti extraction."""
+    # Split on double newlines (paragraphs), numbered lists, or markdown headers
+    import re
+    blocks = re.split(r"\n{2,}|\n(?=\d+\)\s)|\n(?=#+\s)", text)
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = 0
+    for block in blocks:
+        block = block.strip()
+        if not block:
+            continue
+        if current_len + len(block) > _CHUNK_THRESHOLD and current:
+            chunks.append("\n\n".join(current))
+            current = [block]
+            current_len = len(block)
+        else:
+            current.append(block)
+            current_len += len(block)
+    if current:
+        chunks.append("\n\n".join(current))
+    return chunks if chunks else [text]
+
+
+def _scope_to_group_id(scope: str, author_id: str, channel_id: str | None) -> str:
+    if scope == "private":
+        return f"user_{author_id}"
+    elif scope == "channel" and channel_id:
+        return f"channel_{channel_id}"
+    return "global"
+
 
 async def ingest_learning(
     text: str,
@@ -17,29 +52,31 @@ async def ingest_learning(
     source_msg_ts: str | None = None,
     scope: str = "global",
 ) -> Learning:
-    # Map scope to a Graphiti group_id for isolation
-    if scope == "private":
-        group_id = f"user_{author_id}"
-    elif scope == "channel" and channel_id:
-        group_id = f"channel_{channel_id}"
-    else:
-        group_id = "global"
+    group_id = _scope_to_group_id(scope, author_id, channel_id)
+    metadata = {
+        "author_id": author_id,
+        "author_name": author_name,
+        "channel_id": channel_id,
+    }
 
-    graphiti_ep_id = await add_episode(
-        content=text,
-        source="slack",
-        metadata={
-            "author_id": author_id,
-            "author_name": author_name,
-            "channel_id": channel_id,
-        },
-        group_id=group_id,
-    )
-    logger.info("Graphiti episode created: %s (group: %s)", graphiti_ep_id, group_id)
+    # Split long content into chunks for better graph extraction
+    chunks = _split_into_chunks(text) if len(text) > _CHUNK_THRESHOLD else [text]
+
+    episode_ids = []
+    for chunk in chunks:
+        ep_id = await add_episode(
+            content=chunk,
+            source="slack",
+            metadata=metadata,
+            group_id=group_id,
+        )
+        episode_ids.append(ep_id)
+        logger.info("Graphiti episode created: %s (group: %s, chunk %d/%d)",
+                     ep_id, group_id, len(episode_ids), len(chunks))
 
     learning = Learning(
         id=uuid.uuid4(),
-        graphiti_ep_id=graphiti_ep_id,
+        graphiti_ep_id=episode_ids[0],
         original_text=text,
         scope=scope,
         channel_id=channel_id,
@@ -53,7 +90,55 @@ async def ingest_learning(
         await session.commit()
         await session.refresh(learning)
 
-    logger.info("Learning stored in PostgreSQL: %s", learning.id)
+    logger.info("Learning stored in PostgreSQL: %s (%d episodes)", learning.id, len(episode_ids))
+    return learning
+
+
+async def ingest_messages(
+    messages: list[str],
+    author_id: str,
+    author_name: str | None = None,
+    channel_id: str | None = None,
+    source_msg_ts: str | None = None,
+    scope: str = "global",
+) -> Learning:
+    """Ingest multiple messages as separate Graphiti episodes, one PostgreSQL learning."""
+    group_id = _scope_to_group_id(scope, author_id, channel_id)
+    metadata = {
+        "author_id": author_id,
+        "author_name": author_name,
+        "channel_id": channel_id,
+    }
+
+    episode_ids = []
+    for i, msg in enumerate(messages, 1):
+        ep_id = await add_episode(
+            content=msg,
+            source="slack",
+            metadata=metadata,
+            group_id=group_id,
+        )
+        episode_ids.append(ep_id)
+        logger.info("Graphiti episode %d/%d created: %s", i, len(messages), ep_id)
+
+    combined_text = "\n".join(messages)
+    learning = Learning(
+        id=uuid.uuid4(),
+        graphiti_ep_id=episode_ids[0] if episode_ids else "",
+        original_text=combined_text,
+        scope=scope,
+        channel_id=channel_id,
+        author_id=author_id,
+        author_name=author_name,
+        source_msg_ts=source_msg_ts,
+    )
+
+    async with async_session() as session:
+        session.add(learning)
+        await session.commit()
+        await session.refresh(learning)
+
+    logger.info("Thread learning stored: %s (%d episodes)", learning.id, len(episode_ids))
     return learning
 
 

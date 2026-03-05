@@ -12,7 +12,7 @@ from src.knowledge.crud import (
     soft_delete_learning_sync,
     update_learning_sync,
 )
-from src.knowledge.ingestion import ingest_learning
+from src.knowledge.ingestion import ingest_learning, ingest_messages
 from src.knowledge.intent import classify_intent
 from src.knowledge.listening import is_listening, set_listening
 from src.knowledge.retrieval import (
@@ -316,11 +316,12 @@ def _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_
         say(text="No messages found in this thread to learn.", thread_ts=thread_ts)
         return
 
-    combined_text = "\n".join(lines)
-    logger.info("Thread learning: %d messages, %d chars", len(lines), len(combined_text))
+    logger.info("Thread learning: %d messages", len(lines))
+
+    # Ingest each message as a separate Graphiti episode for better entity extraction
     learning = _run_async(
-        ingest_learning(
-            text=combined_text,
+        ingest_messages(
+            messages=lines,
             author_id=user_id,
             channel_id=channel_id,
             source_msg_ts=actual_thread_ts,
