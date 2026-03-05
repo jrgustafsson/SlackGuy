@@ -14,6 +14,7 @@ COMMAND_PATTERNS = [
     (r"^list\s+(my\s+)?learnings?\b", "LIST"),
     (r"^catch\s*(me\s+)?up\b", "CATCHUP"),
     (r"^export\b", "EXPORT"),
+    (r"^(learn|save|add|ingest)\s+(this\s+)?thread\b", "LEARN_THREAD"),
     (r"^help\b", "HELP"),
 ]
 

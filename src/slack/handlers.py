@@ -56,13 +56,13 @@ def _run_async(coro):
 
 def register_handlers(app: App):
     @app.event("app_mention")
-    def handle_mention(event, say):
-        _handle_message(event, say, scope="global")
+    def handle_mention(event, say, client):
+        _handle_message(event, say, client, scope="global")
 
     @app.event("message")
-    def handle_dm(event, say):
+    def handle_dm(event, say, client):
         if event.get("channel_type") == "im":
-            _handle_message(event, say, scope="private")
+            _handle_message(event, say, client, scope="private")
 
     @app.action("learning_details")
     def handle_learning_details(ack, body, say):
@@ -81,7 +81,7 @@ def register_handlers(app: App):
             _log_feedback(item, -1)
 
 
-def _handle_message(event: dict, say, scope: str):
+def _handle_message(event: dict, say, client, scope: str):
     # Skip bot's own messages and message subtypes (edits, joins, etc.)
     if event.get("bot_id") or event.get("subtype"):
         return
@@ -119,6 +119,9 @@ def _handle_message(event: dict, say, scope: str):
 
         elif intent == "COMMAND:CATCHUP":
             _handle_catchup(text, user_id, channel_id, say, thread_ts)
+
+        elif intent == "COMMAND:LEARN_THREAD":
+            _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_ts)
 
         elif intent == "COMMAND:EXPORT":
             _handle_export(user_id, say, thread_ts)
@@ -240,6 +243,52 @@ def _handle_catchup(text, user_id, channel_id, say, thread_ts):
     say(text=f":books: Preparing briefing on *{topic}*...", thread_ts=thread_ts)
     answer = _run_async(catchup(topic, user_id, channel_id))
     _say_blocks(say, answer_blocks(answer), thread_ts, answer)
+
+
+def _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_ts):
+    # thread_ts from the event tells us which thread we're in
+    actual_thread_ts = event.get("thread_ts")
+    if not actual_thread_ts:
+        say(text="Use this command inside a thread to learn its contents.", thread_ts=thread_ts)
+        return
+
+    say(text=":hourglass_flowing_sand: Reading thread and processing...", thread_ts=thread_ts)
+
+    # Fetch all messages in the thread
+    result = client.conversations_replies(channel=channel_id, ts=actual_thread_ts, limit=100)
+    messages = result.get("messages", [])
+
+    # Filter out bot messages and the command message itself, collect human messages
+    lines = []
+    for msg in messages:
+        if msg.get("bot_id") or msg.get("subtype"):
+            continue
+        msg_text = _clean_message(msg.get("text", ""))
+        if not msg_text:
+            continue
+        # Skip the "learn this thread" command itself
+        if msg.get("ts") == event.get("ts"):
+            continue
+        user = msg.get("user", "unknown")
+        lines.append(f"<@{user}>: {msg_text}")
+
+    if not lines:
+        say(text="No messages found in this thread to learn.", thread_ts=thread_ts)
+        return
+
+    combined_text = "\n".join(lines)
+    learning = _run_async(
+        ingest_learning(
+            text=combined_text,
+            author_id=user_id,
+            channel_id=channel_id,
+            source_msg_ts=actual_thread_ts,
+            scope=scope,
+        )
+    )
+    count = len(lines)
+    summary = f"Thread with {count} message{'s' if count != 1 else ''}"
+    _say_blocks(say, learning_confirmation(learning, summary), thread_ts, f"Learned: {summary}")
 
 
 def _handle_export(user_id, say, thread_ts):

@@ -108,6 +108,8 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                     f"`{mention} list learnings about \"Acme\"`\n"
                     f"`{mention} update learning <id> \"new text\"`\n"
                     f"`{mention} delete learning <id>`\n\n"
+                    "*Learn a whole thread:*\n"
+                    f"Reply `{mention} learn this thread` inside any thread\n\n"
                     "*Export:*\n"
                     f"`{mention} export`\n\n"
                     "You can also DM me directly for private learnings!"
