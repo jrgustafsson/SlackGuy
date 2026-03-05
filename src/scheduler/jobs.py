@@ -37,8 +37,9 @@ def start_scheduler() -> BackgroundScheduler:
 
 
 def weekly_digest():
+    from src.async_loop import run_async
     try:
-        asyncio.run(_weekly_digest_async())
+        run_async(_weekly_digest_async())
     except Exception:
         logger.exception("Failed to generate weekly digest")
 

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Integer, SmallInteger, String, Text
+from sqlalchemy import Boolean, DateTime, Index, Integer, SmallInteger, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -29,6 +29,13 @@ class Learning(Base):
         onupdate=lambda: datetime.now(timezone.utc),
     )
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    __table_args__ = (
+        Index("idx_learnings_author_id", "author_id"),
+        Index("idx_learnings_channel_id", "channel_id"),
+        Index("idx_learnings_created_at", "created_at"),
+        Index("idx_learnings_scope", "scope"),
+    )
 
     def __repr__(self) -> str:
         return f"<Learning {self.id} by {self.author_id}>"

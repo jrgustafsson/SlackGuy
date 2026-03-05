@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     extraction_model: str = "claude-sonnet-4-20250514"
     synthesis_model: str = "claude-sonnet-4-20250514"
 
+    # Embedding model
+    embedding_model: str = "voyage-3"
+
     @property
     def sync_database_url(self) -> str:
         return self.database_url.replace("+asyncpg", "").replace(

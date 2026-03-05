@@ -48,8 +48,9 @@ def classify_intent(message: str) -> str:
         INTENT_PROMPT.format(message=message),
         system=INTENT_SYSTEM,
         model=settings.intent_model,
-        max_tokens=10,
+        max_tokens=5,
         temperature=0.0,
+        stop_sequences=["\n", ".", ","],
     ).strip().upper()
 
     # LLM should only return LEARNING or QUESTION; commands are regex-only

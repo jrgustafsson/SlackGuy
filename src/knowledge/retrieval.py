@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import time
 import uuid
@@ -9,7 +8,7 @@ from src.db.database import async_session
 from src.db.models import QueryLog
 from src.graph.client import search as graphiti_search
 from src.graph.queries import find_paths_between
-from src.llm.client import chat
+from src.llm.client import achat
 from src.llm.prompts import (
     CATCHUP_PROMPT,
     CATCHUP_SYSTEM,
@@ -19,6 +18,9 @@ from src.llm.prompts import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Approximate token budget for context (leaves room for system + question + output)
+MAX_CONTEXT_CHARS = 12000
 
 
 async def answer_question(
@@ -37,10 +39,11 @@ async def answer_question(
         await _log_query(question, answer, user_id, channel_id, start)
         return answer
 
-    context = _format_context(results)
+    results = _deduplicate(results)
+    context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
 
     prompt_template = SYNTHESIS_WITH_SOURCES_PROMPT if with_sources else SYNTHESIS_PROMPT
-    answer = chat(
+    answer = await achat(
         prompt_template.format(context=context, question=question),
         system=SYNTHESIS_SYSTEM,
         model=settings.synthesis_model,
@@ -67,12 +70,12 @@ async def discover_relationships(
             answer = f"I couldn't find any connections between '{entity_a}' and '{entity_b}'."
             await _log_query(f"connection: {entity_a} <-> {entity_b}", answer, user_id, channel_id, start)
             return answer
-        context = _format_context(search_results)
+        context = _format_context(_deduplicate(search_results))
     else:
         context = _format_paths(paths)
 
     question = f"What connects {entity_a} to {entity_b}?"
-    answer = chat(
+    answer = await achat(
         SYNTHESIS_PROMPT.format(context=context, question=question),
         system=SYNTHESIS_SYSTEM,
         model=settings.synthesis_model,
@@ -97,8 +100,9 @@ async def catchup(
         await _log_query(f"catchup: {topic}", answer, user_id, channel_id, start)
         return answer
 
-    context = _format_context(results)
-    answer = chat(
+    results = _deduplicate(results)
+    context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
+    answer = await achat(
         CATCHUP_PROMPT.format(topic=topic, context=context),
         system=CATCHUP_SYSTEM,
         model=settings.synthesis_model,
@@ -138,8 +142,21 @@ def catchup_sync(
     return run_async(catchup(topic, user_id, channel_id))
 
 
-def _format_context(results: list[dict]) -> str:
+def _deduplicate(results: list[dict]) -> list[dict]:
+    """Remove results with duplicate fact text."""
+    seen: set[str] = set()
+    unique = []
+    for r in results:
+        key = r.get("fact", "").lower().strip()
+        if key and key not in seen:
+            seen.add(key)
+            unique.append(r)
+    return unique
+
+
+def _format_context(results: list[dict], max_chars: int = MAX_CONTEXT_CHARS) -> str:
     lines = []
+    total = 0
     for i, r in enumerate(results, 1):
         fact = r.get("fact", str(r))
         name = r.get("name", "")
@@ -149,7 +166,11 @@ def _format_context(results: list[dict]) -> str:
             header += f" ({name})"
         if created:
             header += f" [{created}]"
-        lines.append(f"{header}: {fact}")
+        line = f"{header}: {fact}"
+        total += len(line)
+        if total > max_chars:
+            break
+        lines.append(line)
     return "\n".join(lines)
 
 

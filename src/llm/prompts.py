@@ -20,6 +20,7 @@ the provided context from the team's knowledge base. If the context doesn't cont
 enough information to answer, say so honestly.
 
 Be concise and direct. Use bullet points for multiple items.
+When facts conflict, prefer the more recent one (later date).
 Do not mention "the context" or "the knowledge base" - just answer naturally as if you know it."""
 
 SYNTHESIS_PROMPT = """Context from team knowledge:

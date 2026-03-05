@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -18,6 +17,14 @@ async def ingest_learning(
     source_msg_ts: str | None = None,
     scope: str = "global",
 ) -> Learning:
+    # Map scope to a Graphiti group_id for isolation
+    if scope == "private":
+        group_id = f"user_{author_id}"
+    elif scope == "channel" and channel_id:
+        group_id = f"channel_{channel_id}"
+    else:
+        group_id = "global"
+
     graphiti_ep_id = await add_episode(
         content=text,
         source="slack",
@@ -26,8 +33,9 @@ async def ingest_learning(
             "author_name": author_name,
             "channel_id": channel_id,
         },
+        group_id=group_id,
     )
-    logger.info("Graphiti episode created: %s", graphiti_ep_id)
+    logger.info("Graphiti episode created: %s (group: %s)", graphiti_ep_id, group_id)
 
     learning = Learning(
         id=uuid.uuid4(),
