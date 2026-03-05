@@ -82,11 +82,12 @@ def error_block(message: str) -> list[dict]:
     ]
 
 
-def help_blocks() -> list[dict]:
+def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
+    mention = f"@{name}"
     return [
         {
             "type": "header",
-            "text": {"type": "plain_text", "text": "KnowledgeBot Help"},
+            "text": {"type": "plain_text", "text": f"{name} Help"},
         },
         {
             "type": "section",
@@ -94,21 +95,21 @@ def help_blocks() -> list[dict]:
                 "type": "mrkdwn",
                 "text": (
                     "*Add a learning:*\n"
-                    "`@KnowledgeBot Customer Acme prefers quarterly billing`\n\n"
+                    f"`{mention} Customer Acme prefers quarterly billing`\n\n"
                     "*Ask a question:*\n"
-                    "`@KnowledgeBot What do we know about Acme?`\n"
+                    f"`{mention} What do we know about Acme?`\n"
                     "Add `with sources` for citations.\n\n"
                     "*Find connections:*\n"
-                    "`@KnowledgeBot What connects Acme to billing issues?`\n\n"
+                    f"`{mention} What connects Acme to billing issues?`\n\n"
                     "*Catch up on a topic:*\n"
-                    "`@KnowledgeBot catch me up on product features`\n\n"
+                    f"`{mention} catch me up on product features`\n\n"
                     "*Manage learnings:*\n"
-                    "`@KnowledgeBot list my learnings`\n"
-                    "`@KnowledgeBot list learnings about \"Acme\"`\n"
-                    "`@KnowledgeBot update learning <id> \"new text\"`\n"
-                    "`@KnowledgeBot delete learning <id>`\n\n"
+                    f"`{mention} list my learnings`\n"
+                    f"`{mention} list learnings about \"Acme\"`\n"
+                    f"`{mention} update learning <id> \"new text\"`\n"
+                    f"`{mention} delete learning <id>`\n\n"
                     "*Export:*\n"
-                    "`@KnowledgeBot export`\n\n"
+                    f"`{mention} export`\n\n"
                     "You can also DM me directly for private learnings!"
                 ),
             },

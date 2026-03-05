@@ -18,6 +18,7 @@ from src.knowledge.retrieval import (
     catchup,
     discover_relationships,
 )
+from src.slack import app as slack_app_module
 from src.slack.formatters import (
     answer_blocks,
     error_block,
@@ -98,7 +99,7 @@ def _handle_message(event: dict, say, scope: str):
 
     try:
         if intent == "COMMAND:HELP" or intent == "UNKNOWN":
-            _say_blocks(say, help_blocks(), thread_ts, "KnowledgeBot Help")
+            _say_blocks(say, help_blocks(slack_app_module.bot_name), thread_ts, f"{slack_app_module.bot_name} Help")
 
         elif intent == "COMMAND:LIST":
             _handle_list(text, user_id, channel_id, say, thread_ts)
@@ -125,7 +126,7 @@ def _handle_message(event: dict, say, scope: str):
             _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts)
 
         else:
-            _say_blocks(say, help_blocks(), thread_ts, "KnowledgeBot Help")
+            _say_blocks(say, help_blocks(slack_app_module.bot_name), thread_ts, f"{slack_app_module.bot_name} Help")
 
     except Exception:
         logger.exception("Error handling message")
