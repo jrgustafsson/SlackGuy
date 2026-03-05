@@ -1,0 +1,58 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    model_config = {
+        "env_file": ".env",
+        "env_file_encoding": "utf-8",
+        "env_file_ignore_missing": True,
+        "extra": "ignore",
+    }
+
+    # Slack
+    slack_bot_token: str = ""
+    slack_app_token: str = ""
+
+    # Anthropic
+    anthropic_api_key: str = ""
+
+    # Voyage AI
+    voyage_api_key: str = ""
+
+    # Neo4j
+    neo4j_uri: str = "bolt://localhost:7687"
+    neo4j_user: str = "neo4j"
+    neo4j_password: str = "changeme"
+
+    # PostgreSQL
+    database_url: str = "postgresql+asyncpg://kb:changeme@localhost:5432/knowledgebase"
+
+    # Web
+    web_host: str = "0.0.0.0"
+    web_port: int = 8000
+
+    # Digest
+    digest_channel_id: str = ""
+    digest_cron_day: str = "mon"
+    digest_cron_hour: int = 9
+
+    # LLM model choices
+    intent_model: str = "claude-haiku-4-5-20251001"
+    extraction_model: str = "claude-sonnet-4-20250514"
+    synthesis_model: str = "claude-sonnet-4-20250514"
+
+    @property
+    def sync_database_url(self) -> str:
+        return self.database_url.replace("+asyncpg", "").replace(
+            "postgresql://", "postgresql+psycopg2://"
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()
