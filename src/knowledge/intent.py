@@ -15,7 +15,7 @@ COMMAND_PATTERNS = [
     (r"^list\s+(my\s+)?learnings?\b", "LIST"),
     (r"^catch\s*(me\s+)?up\b", "CATCHUP"),
     (r"^export\b", "EXPORT"),
-    (r"^(learn|save|ingest)\s+(this\s+)?thread\b", "LEARN_THREAD"),
+    (r"^(learn|save|ingest)\s+(from\s+)?(this\s+)?thread\b", "LEARN_THREAD"),
     (r"^listen\s+here\b", "LISTEN"),
     (r"^stop\s+listening\b", "STOP_LISTEN"),
     (r"^help$", "HELP"),  # Exact match only — "help me understand X" goes to LLM

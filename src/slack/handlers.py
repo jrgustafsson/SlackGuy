@@ -277,20 +277,37 @@ def _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_
 
     say(text=":hourglass_flowing_sand: Reading thread and processing...", thread_ts=thread_ts)
 
-    # Fetch all messages in the thread
-    result = client.conversations_replies(channel=channel_id, ts=actual_thread_ts, limit=100)
-    messages = result.get("messages", [])
+    # Fetch all messages in the thread (paginate if needed)
+    all_messages = []
+    cursor = None
+    while True:
+        kwargs = {"channel": channel_id, "ts": actual_thread_ts, "limit": 200}
+        if cursor:
+            kwargs["cursor"] = cursor
+        try:
+            result = client.conversations_replies(**kwargs)
+        except Exception:
+            logger.exception("Failed to fetch thread replies for %s in %s", actual_thread_ts, channel_id)
+            say(text="Could not read thread messages. Make sure I have access to this channel.", thread_ts=thread_ts)
+            return
+        all_messages.extend(result.get("messages", []))
+        cursor = result.get("response_metadata", {}).get("next_cursor")
+        if not cursor:
+            break
 
-    # Filter out bot messages and the command message itself, collect human messages
+    logger.info("Thread %s: fetched %d messages", actual_thread_ts, len(all_messages))
+
+    # Collect human messages — preserve original text (don't strip mentions)
+    command_ts = event.get("ts")
     lines = []
-    for msg in messages:
+    for msg in all_messages:
         if msg.get("bot_id") or msg.get("subtype"):
             continue
-        msg_text = _clean_message(msg.get("text", ""))
-        if not msg_text:
-            continue
         # Skip the "learn this thread" command itself
-        if msg.get("ts") == event.get("ts"):
+        if msg.get("ts") == command_ts:
+            continue
+        msg_text = (msg.get("text") or "").strip()
+        if not msg_text:
             continue
         user = msg.get("user", "unknown")
         lines.append(f"<@{user}>: {msg_text}")
@@ -300,6 +317,7 @@ def _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_
         return
 
     combined_text = "\n".join(lines)
+    logger.info("Thread learning: %d messages, %d chars", len(lines), len(combined_text))
     learning = _run_async(
         ingest_learning(
             text=combined_text,

@@ -155,7 +155,7 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                 "type": "mrkdwn",
                 "text": (
                     "*:thread: Learn from a thread*\n"
-                    f"Reply `{mention} learn this thread` inside any thread to "
+                    f"Reply `{mention} learn from this thread` inside any thread to "
                     "ingest the whole conversation — great for post-mortems and debug sessions.\n"
                 ),
             },
