@@ -14,5 +14,4 @@ venv/
 htmlcov/
 .pytest_cache/
 .ruff_cache/
-neo4j_data/
-pg_data/
+data/
