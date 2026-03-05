@@ -19,8 +19,7 @@ def create_slack_app() -> tuple[App, SocketModeHandler]:
 
     # Fetch the bot's name from Slack (auth.test needs no extra scopes)
     try:
-        client = WebClient(token=settings.slack_bot_token)
-        auth = client.auth_test()
+        auth = app.client.auth_test()
         bot_user_id = auth.get("user_id", "")
         bot_name = auth.get("user", "KnowledgeBot")
         logger.info("Bot identity: %s (ID: %s)", bot_name, bot_user_id)
