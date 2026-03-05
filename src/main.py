@@ -13,6 +13,7 @@ LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 LOG_DIR = os.environ.get("LOG_DIR", "/app/logs")
 
 logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
+logging.getLogger("neo4j.notifications").setLevel(logging.ERROR)
 
 # Persistent rotating log file (5 x 10 MB = 50 MB max)
 os.makedirs(LOG_DIR, exist_ok=True)
