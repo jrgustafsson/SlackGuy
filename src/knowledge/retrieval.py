@@ -1,0 +1,191 @@
+import asyncio
+import logging
+import time
+import uuid
+from datetime import datetime, timezone
+
+from src.config import settings
+from src.db.database import async_session
+from src.db.models import QueryLog
+from src.graph.client import search as graphiti_search
+from src.graph.queries import find_paths_between
+from src.llm.client import chat
+from src.llm.prompts import (
+    CATCHUP_PROMPT,
+    CATCHUP_SYSTEM,
+    SYNTHESIS_PROMPT,
+    SYNTHESIS_SYSTEM,
+    SYNTHESIS_WITH_SOURCES_PROMPT,
+)
+
+logger = logging.getLogger(__name__)
+
+
+async def answer_question(
+    question: str,
+    user_id: str | None = None,
+    channel_id: str | None = None,
+    with_sources: bool = False,
+    num_results: int = 10,
+) -> str:
+    start = time.monotonic()
+
+    results = await graphiti_search(question, num_results=num_results)
+
+    if not results:
+        answer = "I don't have any knowledge about that yet. Try adding some learnings first!"
+        await _log_query(question, answer, user_id, channel_id, start)
+        return answer
+
+    context = _format_context(results)
+
+    prompt_template = SYNTHESIS_WITH_SOURCES_PROMPT if with_sources else SYNTHESIS_PROMPT
+    answer = chat(
+        prompt_template.format(context=context, question=question),
+        system=SYNTHESIS_SYSTEM,
+        model=settings.synthesis_model,
+        max_tokens=1500,
+    )
+
+    await _log_query(question, answer, user_id, channel_id, start)
+    return answer
+
+
+async def discover_relationships(
+    entity_a: str,
+    entity_b: str,
+    user_id: str | None = None,
+    channel_id: str | None = None,
+) -> str:
+    start = time.monotonic()
+
+    paths = await find_paths_between(entity_a, entity_b)
+
+    if not paths:
+        search_results = await graphiti_search(f"{entity_a} {entity_b}", num_results=10)
+        if not search_results:
+            answer = f"I couldn't find any connections between '{entity_a}' and '{entity_b}'."
+            await _log_query(f"connection: {entity_a} <-> {entity_b}", answer, user_id, channel_id, start)
+            return answer
+        context = _format_context(search_results)
+    else:
+        context = _format_paths(paths)
+
+    question = f"What connects {entity_a} to {entity_b}?"
+    answer = chat(
+        SYNTHESIS_PROMPT.format(context=context, question=question),
+        system=SYNTHESIS_SYSTEM,
+        model=settings.synthesis_model,
+        max_tokens=1500,
+    )
+
+    await _log_query(question, answer, user_id, channel_id, start)
+    return answer
+
+
+async def catchup(
+    topic: str,
+    user_id: str | None = None,
+    channel_id: str | None = None,
+) -> str:
+    start = time.monotonic()
+
+    results = await graphiti_search(topic, num_results=20)
+
+    if not results:
+        answer = f"I don't have much knowledge about '{topic}' yet."
+        await _log_query(f"catchup: {topic}", answer, user_id, channel_id, start)
+        return answer
+
+    context = _format_context(results)
+    answer = chat(
+        CATCHUP_PROMPT.format(topic=topic, context=context),
+        system=CATCHUP_SYSTEM,
+        model=settings.synthesis_model,
+        max_tokens=3000,
+    )
+
+    await _log_query(f"catchup: {topic}", answer, user_id, channel_id, start)
+    return answer
+
+
+def answer_question_sync(
+    question: str,
+    user_id: str | None = None,
+    channel_id: str | None = None,
+    with_sources: bool = False,
+) -> str:
+    from src.async_loop import run_async
+    return run_async(answer_question(question, user_id, channel_id, with_sources))
+
+
+def discover_relationships_sync(
+    entity_a: str,
+    entity_b: str,
+    user_id: str | None = None,
+    channel_id: str | None = None,
+) -> str:
+    from src.async_loop import run_async
+    return run_async(discover_relationships(entity_a, entity_b, user_id, channel_id))
+
+
+def catchup_sync(
+    topic: str,
+    user_id: str | None = None,
+    channel_id: str | None = None,
+) -> str:
+    from src.async_loop import run_async
+    return run_async(catchup(topic, user_id, channel_id))
+
+
+def _format_context(results: list[dict]) -> str:
+    lines = []
+    for i, r in enumerate(results, 1):
+        fact = r.get("fact", str(r))
+        name = r.get("name", "")
+        created = r.get("created_at", "")
+        header = f"[{i}]"
+        if name:
+            header += f" ({name})"
+        if created:
+            header += f" [{created}]"
+        lines.append(f"{header}: {fact}")
+    return "\n".join(lines)
+
+
+def _format_paths(paths: list[dict]) -> str:
+    lines = []
+    for i, p in enumerate(paths, 1):
+        nodes = p.get("nodes", [])
+        rels = p.get("relationships", [])
+        path_parts = []
+        for j, node in enumerate(nodes):
+            path_parts.append(str(node))
+            if j < len(rels):
+                path_parts.append(f"--[{rels[j]}]-->")
+        lines.append(f"Path {i}: {' '.join(path_parts)}")
+    return "\n".join(lines)
+
+
+async def _log_query(
+    question: str,
+    answer: str,
+    user_id: str | None,
+    channel_id: str | None,
+    start_time: float,
+):
+    elapsed_ms = int((time.monotonic() - start_time) * 1000)
+    try:
+        async with async_session() as session:
+            log = QueryLog(
+                id=uuid.uuid4(),
+                question=question,
+                answer=answer,
+                user_id=user_id,
+                channel_id=channel_id,
+                response_time_ms=elapsed_ms,
+            )
+            session.add(log)
+            await session.commit()
+    except Exception:
+        logger.exception("Failed to log query")
