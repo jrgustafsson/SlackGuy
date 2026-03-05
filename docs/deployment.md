@@ -13,7 +13,7 @@ This page is a quick reference for the Docker Compose stack internals.
 | `neo4j` | `neo4j:5-community` | 7474 (browser), 7687 (bolt) | Knowledge graph storage |
 | `postgres` | `postgres:16` | 5432 | Application data (learnings, query logs, config) |
 | `bot` | Built from `Dockerfile` | None (outbound WebSocket only) | Slack bot (Socket Mode) |
-| `web` | Built from `Dockerfile` | 8000 | FastAPI web dashboard |
+| `web` | Built from `Dockerfile` | 8000 | FastAPI web dashboard *(opt-in via `--profile web`)* |
 
 ## Internal networking
 
@@ -72,8 +72,11 @@ docker compose up -d
 ## Common operations
 
 ```bash
-# Start everything
+# Start bot + databases (default)
 docker compose up -d
+
+# Start bot + databases + web dashboard
+docker compose --profile web up -d
 
 # View logs
 docker compose logs -f bot

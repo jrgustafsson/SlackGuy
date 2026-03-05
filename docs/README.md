@@ -14,7 +14,10 @@ See **[getting-started.md](getting-started.md)** for the full step-by-step guide
 
 ```bash
 cp .env.example .env   # fill in the 4 required API keys
-docker compose up -d   # starts Neo4j, PostgreSQL, bot, and web dashboard
+docker compose up -d   # starts Neo4j, PostgreSQL, and the bot
+
+# Optional: include the web dashboard
+docker compose --profile web up -d
 ```
 
 ### Development
@@ -36,7 +39,7 @@ pytest
 - **Stats & export** — knowledge base metrics and JSON export
 - **Weekly digest** — automatic summary of new knowledge posted to a channel
 - **Private notes** — DM the bot for learnings only you can query
-- **Web dashboard** — browse, search, and manage knowledge from a browser
+- **Web dashboard** *(optional)* — browse, search, and manage knowledge from a browser
 
 ## Bot Commands
 

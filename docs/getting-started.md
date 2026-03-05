@@ -8,7 +8,7 @@ This guide walks you through obtaining every required token/key and launching Kn
 
 | Requirement | Why |
 |---|---|
-| Docker & Docker Compose | Runs Neo4j, PostgreSQL, the bot, and the web dashboard |
+| Docker & Docker Compose | Runs Neo4j, PostgreSQL, and the bot (plus optional web dashboard) |
 | A Slack workspace where you can create apps | The bot lives in Slack |
 | An Anthropic account | Powers intent classification, knowledge extraction, and Q&A |
 | A Voyage AI account | Generates embeddings for semantic search |
@@ -150,10 +150,10 @@ That is all you need to edit. Everything else is self-contained:
 |---|---|---|
 | Neo4j (knowledge graph) | `neo4j` container, ports 7474/7687 | docker-compose hardcodes `bolt://neo4j:7687` for the bot and web containers |
 | PostgreSQL (app data) | `postgres` container, port 5432 | docker-compose hardcodes `postgresql+asyncpg://kb:<DB_PASSWORD>@postgres:5432/knowledgebase` |
-| Web dashboard | `web` container, port 8000 | Exposed on `localhost:8000` |
 | Bot | `bot` container | Connects to Slack via Socket Mode (outbound WebSocket, no inbound ports) |
+| Web dashboard *(optional)* | `web` container, port 8000 | Only starts with `--profile web` |
 
-You do **not** need to set `NEO4J_URI`, `DATABASE_URL`, or any host/port variables - docker-compose handles all internal networking automatically.
+You do **not** need to set `NEO4J_URI`, `DATABASE_URL`, or any host/port variables — docker-compose handles all internal networking automatically.
 
 ---
 
@@ -167,7 +167,19 @@ Docker Compose will:
 1. Pull the `neo4j:5-community` and `postgres:16` images.
 2. Build the KnowledgeBase application image.
 3. Start Neo4j and PostgreSQL, waiting for their health checks to pass.
-4. Start the `bot` (connects to Slack) and `web` (dashboard on port 8000).
+4. Start the `bot` (connects to Slack via Socket Mode).
+
+The web dashboard is **not started by default**. To include it:
+
+```bash
+docker compose --profile web up -d
+```
+
+If you use a custom env file:
+
+```bash
+docker compose --env-file .env.myteam --profile web up -d
+```
 
 ### Watch the logs
 
@@ -193,9 +205,9 @@ bot-1  | INFO src.main: Slack bot is running (Socket Mode). Press Ctrl+C to stop
 
 ## Step 6 - Verify it works
 
-### 6.1 Check the web dashboard
+### 6.1 Check the web dashboard (if enabled)
 
-Open http://localhost:8000 in your browser. You should see the KnowledgeBase dashboard with 0 learnings and 0 entities.
+If you started with `--profile web`, open http://localhost:8000 in your browser. You should see the KnowledgeBase dashboard with 0 learnings and 0 entities.
 
 ### 6.2 Check Neo4j browser (optional)
 
@@ -281,8 +293,8 @@ You can run separate KnowledgeBase stacks for different organizations on a singl
 | Neo4j browser port | `7474` | Two containers can't both bind to the same host port |
 | Neo4j bolt port | `7687` | Same reason |
 | PostgreSQL port | `5432` | Same reason |
-| Web dashboard port | `8000` | Same reason |
-| Docker volumes | `neo4j_data`, `pg_data` | Compose prefixes these with the project name - only collides if the project name is the same |
+| Web dashboard port | `8000` | Same reason (only if `--profile web` is used) |
+| Data directories | `./data/<name>/` | Scoped to `COMPOSE_PROJECT_NAME` — only collides if the name is the same |
 | Docker network | auto-created | Same as volumes - scoped to project name |
 
 The internal container-to-container wiring (`bolt://neo4j:7687`, `postgresql://...@postgres:5432/...`) is unaffected - those use Docker's internal DNS within each project's network and never touch the host.
@@ -327,6 +339,9 @@ Start them:
 ```bash
 docker compose --env-file .env.acme up -d
 docker compose --env-file .env.globex up -d
+
+# With web dashboard on one or both:
+docker compose --env-file .env.acme --profile web up -d
 ```
 
 Manage them independently:
@@ -335,7 +350,7 @@ docker compose --env-file .env.acme logs -f bot
 docker compose --env-file .env.globex down
 ```
 
-This gives you fully isolated stacks - separate Neo4j graphs, separate PostgreSQL databases, separate Slack connections, separate dashboards at `:8000` and `:8001`.
+This gives you fully isolated stacks — separate Neo4j graphs, separate PostgreSQL databases, separate Slack connections, and optionally separate dashboards at `:8000` and `:8001`.
 
 ### Can they share an Anthropic or Voyage AI key?
 
