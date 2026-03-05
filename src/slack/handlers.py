@@ -126,10 +126,6 @@ def _handle_message(event: dict, say, scope: str):
         elif intent == "QUESTION":
             _handle_question(text, user_id, channel_id, say, thread_ts)
 
-        elif intent == "COMMAND":
-            # LLM said it's a command but no regex matched — show help
-            _say_blocks(say, help_blocks(slack_app_module.bot_name), thread_ts, f"{slack_app_module.bot_name} Help")
-
         else:
             # Default: treat as a learning (LEARNING, UNKNOWN, or anything else)
             _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts)

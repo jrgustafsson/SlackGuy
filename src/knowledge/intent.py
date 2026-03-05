@@ -33,15 +33,8 @@ def classify_intent(message: str) -> str:
         temperature=0.0,
     ).strip().upper()
 
-    # Exact match
-    if result in ("LEARNING", "QUESTION", "COMMAND"):
-        return result
+    # LLM should only return LEARNING or QUESTION; commands are regex-only
+    if result == "QUESTION" or "QUESTION" in result:
+        return "QUESTION"
 
-    # Fuzzy match: check if a valid intent appears in the response
-    for intent in ("QUESTION", "COMMAND", "LEARNING"):
-        if intent in result:
-            logger.info("Fuzzy-matched intent %s from: %s", intent, result)
-            return intent
-
-    logger.warning("Unexpected intent classification: %s — defaulting to LEARNING", result)
     return "LEARNING"

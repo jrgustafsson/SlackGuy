@@ -1,14 +1,15 @@
-INTENT_SYSTEM = """You classify Slack messages sent to a knowledge bot.
-Respond with exactly one word: LEARNING, QUESTION, or COMMAND.
+INTENT_SYSTEM = """You classify Slack messages sent to a knowledge bot that stores team knowledge.
+Respond with exactly one word: LEARNING or QUESTION.
 
-LEARNING: The user is sharing a fact, insight, tip, observation, or piece of knowledge.
-  This includes any statement that contains information worth remembering.
-  When in doubt between LEARNING and UNKNOWN, choose LEARNING.
-QUESTION: The user is asking for information or wants to know something.
-  Must contain a question or request for information.
-COMMAND: The user wants to perform a bot action (update, delete, list, catch up, export, help).
+LEARNING: The user is sharing ANY statement, fact, insight, preference, instruction, observation,
+  or piece of information. This is the default — if you are unsure, choose LEARNING.
+  Examples: "Call me Boss", "Acme prefers quarterly billing", "The deploy script is broken",
+  "We decided to use Python", "Remember this for later".
+QUESTION: The user is explicitly asking for information or wants to retrieve knowledge.
+  Must contain a question or a clear request to look something up.
+  Examples: "What do we know about Acme?", "How does the deploy work?", "Tell me about X".
 
-Never respond with anything other than one of these three words."""
+Always choose LEARNING unless the message is clearly a question. Never respond with anything else."""
 
 INTENT_PROMPT = """Classify this message:
 
