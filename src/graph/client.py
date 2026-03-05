@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import datetime, timezone
 
@@ -11,6 +12,14 @@ from neo4j import AsyncGraphDatabase
 from src.config import settings
 
 logger = logging.getLogger(__name__)
+
+# Serialize add_episode calls — each one fires many concurrent LLM/embedding
+# requests internally, so overlapping episodes quickly hits API rate limits.
+_episode_semaphore = asyncio.Semaphore(1)
+
+# Retry settings for rate-limited add_episode calls
+_MAX_RETRIES = 4
+_BASE_DELAY = 2.0  # seconds, doubles each retry
 
 
 class TextOverlapCrossEncoder(CrossEncoderClient):
@@ -103,16 +112,31 @@ async def add_episode(
             parts.append(f"in channel {metadata['channel_id']}")
         source_desc = " ".join(parts)
 
-    result = await g.add_episode(
-        name=f"learning_{ref_time.isoformat()}",
-        episode_body=content,
-        source_description=source_desc,
-        group_id=group_id,
-        reference_time=ref_time,
-    )
-    if hasattr(result, "episode"):
-        return str(result.episode.uuid)
-    return str(result)
+    # Serialize episodes and retry on rate limits
+    async with _episode_semaphore:
+        for attempt in range(_MAX_RETRIES):
+            try:
+                result = await g.add_episode(
+                    name=f"learning_{ref_time.isoformat()}",
+                    episode_body=content,
+                    source_description=source_desc,
+                    group_id=group_id,
+                    reference_time=ref_time,
+                )
+                if hasattr(result, "episode"):
+                    return str(result.episode.uuid)
+                return str(result)
+            except Exception as e:
+                is_rate_limit = "rate" in str(e).lower() or "429" in str(e)
+                if is_rate_limit and attempt < _MAX_RETRIES - 1:
+                    delay = _BASE_DELAY * (2 ** attempt)
+                    logger.warning(
+                        "Rate limited on add_episode, retrying in %.1fs (attempt %d/%d)",
+                        delay, attempt + 1, _MAX_RETRIES,
+                    )
+                    await asyncio.sleep(delay)
+                else:
+                    raise
 
 
 async def search(

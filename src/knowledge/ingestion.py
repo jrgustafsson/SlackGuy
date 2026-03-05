@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -7,6 +8,9 @@ from src.db.models import Learning
 from src.graph.client import add_episode
 
 logger = logging.getLogger(__name__)
+
+# Delay between consecutive add_episode calls to let API rate limits settle
+_INTER_EPISODE_DELAY = 1.0  # seconds
 
 # Episodes longer than this are split into paragraphs for better extraction
 _CHUNK_THRESHOLD = 1500
@@ -64,6 +68,8 @@ async def ingest_learning(
 
     episode_ids = []
     for chunk in chunks:
+        if episode_ids:
+            await asyncio.sleep(_INTER_EPISODE_DELAY)
         ep_id = await add_episode(
             content=chunk,
             source="slack",
@@ -112,6 +118,8 @@ async def ingest_messages(
 
     episode_ids = []
     for i, msg in enumerate(messages, 1):
+        if episode_ids:
+            await asyncio.sleep(_INTER_EPISODE_DELAY)
         ep_id = await add_episode(
             content=msg,
             source="slack",
