@@ -30,7 +30,11 @@ async def init_graphiti() -> Graphiti:
     )
 
     llm_client = AnthropicClient(
-        config=LLMConfig(api_key=settings.anthropic_api_key),
+        config=LLMConfig(
+            api_key=settings.anthropic_api_key,
+            model=settings.extraction_model,
+            small_model=settings.intent_model,
+        ),
     )
     embedder = VoyageAIEmbedder(
         config=VoyageAIEmbedderConfig(api_key=settings.voyage_api_key),
