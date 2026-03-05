@@ -50,7 +50,7 @@ def classify_intent(message: str) -> str:
         model=settings.intent_model,
         max_tokens=5,
         temperature=0.0,
-        stop_sequences=["\n", ".", ","],
+        stop_sequences=[".", ","],
     ).strip().upper()
 
     # LLM should only return LEARNING or QUESTION; commands are regex-only
