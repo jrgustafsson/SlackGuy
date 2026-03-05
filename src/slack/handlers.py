@@ -7,6 +7,7 @@ import uuid
 from slack_bolt import App
 
 from src.knowledge.crud import (
+    count_learnings,
     list_learnings_sync,
     soft_delete_learning_sync,
     update_learning_sync,
@@ -102,8 +103,18 @@ def _handle_message(event: dict, say, client, scope: str):
     logger.info("Intent: %s", intent)
 
     try:
-        if intent == "COMMAND:HELP":
+        if intent == "GREETING":
+            name = slack_app_module.bot_name
+            say(text=f"Hey! I'm {name} — your team's knowledge bot. Tell me something to remember, or ask me a question!", thread_ts=thread_ts)
+
+        elif intent == "THANKS":
+            say(text="You're welcome! :thumbsup:", thread_ts=thread_ts)
+
+        elif intent == "COMMAND:HELP":
             _say_blocks(say, help_blocks(slack_app_module.bot_name), thread_ts, f"{slack_app_module.bot_name} Help")
+
+        elif intent == "COMMAND:STATS":
+            _handle_stats(user_id, say, thread_ts)
 
         elif intent == "COMMAND:LIST":
             _handle_list(text, user_id, channel_id, say, thread_ts)
@@ -289,6 +300,23 @@ def _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_
     count = len(lines)
     summary = f"Thread with {count} message{'s' if count != 1 else ''}"
     _say_blocks(say, learning_confirmation(learning, summary), thread_ts, f"Learned: {summary}")
+
+
+def _handle_stats(user_id, say, thread_ts):
+    from datetime import datetime, timedelta, timezone
+    total = _run_async(count_learnings())
+    mine = _run_async(count_learnings(author_id=user_id))
+    week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+    recent = _run_async(count_learnings(since=week_ago))
+    say(
+        text=(
+            f":bar_chart: *Knowledge Base Stats*\n"
+            f"Total learnings: *{total}*\n"
+            f"Added this week: *{recent}*\n"
+            f"Your learnings: *{mine}*"
+        ),
+        thread_ts=thread_ts,
+    )
 
 
 def _handle_export(user_id, say, thread_ts):

@@ -7,6 +7,7 @@ from src.llm.prompts import INTENT_PROMPT, INTENT_SYSTEM
 
 logger = logging.getLogger(__name__)
 
+# Order matters: more specific patterns first
 COMMAND_PATTERNS = [
     (r"^(update|edit)\s+learning\b", "UPDATE"),
     (r"^delete\s+learning\b", "DELETE"),
@@ -14,13 +15,30 @@ COMMAND_PATTERNS = [
     (r"^list\s+(my\s+)?learnings?\b", "LIST"),
     (r"^catch\s*(me\s+)?up\b", "CATCHUP"),
     (r"^export\b", "EXPORT"),
-    (r"^(learn|save|add|ingest)\s+(this\s+)?thread\b", "LEARN_THREAD"),
-    (r"^help\b", "HELP"),
+    (r"^(learn|save|ingest)\s+(this\s+)?thread\b", "LEARN_THREAD"),
+    (r"^help$", "HELP"),  # Exact match only — "help me understand X" goes to LLM
+    (r"^(stats|status|statistics|how many learnings)\b", "STATS"),
 ]
+
+# Quick patterns that skip the LLM entirely
+GREETING_RE = re.compile(
+    r"^(hi|hello|hey|yo|sup|hej|hejsan|good\s+(morning|afternoon|evening))[\s!.,]*$",
+    re.IGNORECASE,
+)
+THANKS_RE = re.compile(
+    r"^(thanks?|thank\s+you|tack|cheers|thx|ty)[\s!.,]*$",
+    re.IGNORECASE,
+)
 
 
 def classify_intent(message: str) -> str:
     cleaned = message.strip().lower()
+
+    # Quick non-LLM classifications
+    if GREETING_RE.match(cleaned):
+        return "GREETING"
+    if THANKS_RE.match(cleaned):
+        return "THANKS"
 
     for pattern, cmd in COMMAND_PATTERNS:
         if re.match(pattern, cleaned):
