@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Analytics - KnowledgeBase{% endblock %}
+{% block content %}
+<h1 style="margin-bottom: 24px;">Analytics</h1>
+
+<div class="stats">
+    <div class="stat">
+        <div class="value">{{ stats.total_learnings }}</div>
+        <div class="label">Total Learnings</div>
+    </div>
+    <div class="stat">
+        <div class="value">{{ stats.week_learnings }}</div>
+        <div class="label">This Week</div>
+    </div>
+    <div class="stat">
+        <div class="value">{{ stats.total_queries }}</div>
+        <div class="label">Total Queries</div>
+    </div>
+    <div class="stat">
+        <div class="value">{{ stats.avg_response_ms }}ms</div>
+        <div class="label">Avg Response Time</div>
+    </div>
+    <div class="stat">
+        <div class="value feedback-good">{{ stats.positive_feedback }}</div>
+        <div class="label">Positive Feedback</div>
+    </div>
+    <div class="stat">
+        <div class="value feedback-bad">{{ stats.negative_feedback }}</div>
+        <div class="label">Negative Feedback</div>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Top Contributors</h2>
+    <table>
+        <thead>
+            <tr><th>Author</th><th>Learnings</th></tr>
+        </thead>
+        <tbody>
+            {% for c in top_contributors %}
+            <tr>
+                <td>{{ c.author_name }}</td>
+                <td>{{ c.count }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="2" class="text-muted">No data yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <h2>Recent Queries</h2>
+    <table>
+        <thead>
+            <tr><th>Question</th><th>Response Time</th><th>Feedback</th><th>Date</th></tr>
+        </thead>
+        <tbody>
+            {% for q in recent_queries %}
+            <tr>
+                <td><span class="text-truncate">{{ q.question }}</span></td>
+                <td>{{ q.response_time_ms }}ms</td>
+                <td>
+                    {% if q.feedback == 1 %}<span class="feedback-good">+1</span>
+                    {% elif q.feedback == -1 %}<span class="feedback-bad">-1</span>
+                    {% else %}<span class="text-muted">-</span>{% endif %}
+                </td>
+                <td class="text-muted">{{ q.created_at[:16] }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-muted">No queries yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

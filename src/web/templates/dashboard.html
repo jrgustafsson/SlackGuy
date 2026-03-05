@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - KnowledgeBase{% endblock %}
+{% block content %}
+<h1 style="margin-bottom: 24px;">Dashboard</h1>
+
+<div class="stats">
+    <div class="stat">
+        <div class="value">{{ total_learnings }}</div>
+        <div class="label">Total Learnings</div>
+    </div>
+    <div class="stat">
+        <div class="value">{{ total_entities }}</div>
+        <div class="label">Entities Discovered</div>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Quick Actions</h2>
+    <p style="margin-bottom: 12px;">Use the Slack bot to add learnings and ask questions. Or browse the dashboard:</p>
+    <a href="/learnings" class="btn btn-primary" style="margin-right: 8px;">Browse Learnings</a>
+    <a href="/analytics" class="btn btn-primary" style="margin-right: 8px;">View Analytics</a>
+    <a href="/admin/api/export" class="btn btn-primary">Export JSON</a>
+</div>
+{% endblock %}

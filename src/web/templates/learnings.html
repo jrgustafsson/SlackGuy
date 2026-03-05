@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Learnings - KnowledgeBase{% endblock %}
+{% block content %}
+<h1 style="margin-bottom: 24px;">Learnings <span class="text-muted" style="font-size:16px;">({{ total }})</span></h1>
+
+<div class="card">
+    <form class="search-bar" method="get" action="/learnings">
+        <input type="search" name="search" placeholder="Search learnings..." value="{{ search }}">
+        <input type="text" name="author" placeholder="Filter by author ID" value="{{ author }}" style="max-width:200px;">
+        <button type="submit" class="btn btn-primary">Search</button>
+    </form>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Author</th>
+                <th>Learning</th>
+                <th>Scope</th>
+                <th>Date</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for lr in learnings %}
+            <tr>
+                <td>{{ lr.author_name or lr.author_id }}</td>
+                <td><span class="text-truncate">{{ lr.original_text }}</span></td>
+                <td><span class="badge badge-{{ lr.scope }}">{{ lr.scope }}</span></td>
+                <td class="text-muted">{{ lr.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="4" class="text-muted" style="text-align:center;">No learnings found.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    {% if total_pages > 1 %}
+    <div class="pagination">
+        {% for p in range(1, total_pages + 1) %}
+        <a href="/learnings?search={{ search }}&author={{ author }}&page={{ p }}" {% if p == page %}class="active"{% endif %}>{{ p }}</a>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

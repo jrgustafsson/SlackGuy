@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Admin - KnowledgeBase{% endblock %}
+{% block content %}
+<h1 style="margin-bottom: 24px;">Admin</h1>
+
+<div class="card">
+    <h2>Bot Configuration</h2>
+    <form hx-post="/admin/api/config" hx-swap="none" style="display:flex; gap:8px; margin-bottom:16px;">
+        <input type="text" name="key" placeholder="Config key" style="max-width:200px;" required>
+        <input type="text" name="value" placeholder="Config value" required>
+        <button type="submit" class="btn btn-primary">Save</button>
+    </form>
+
+    <table>
+        <thead>
+            <tr><th>Key</th><th>Value</th></tr>
+        </thead>
+        <tbody>
+            {% for key, value in config.items() %}
+            <tr>
+                <td><code>{{ key }}</code></td>
+                <td>{{ value }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="2" class="text-muted">No configuration entries.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <h2>Data Management</h2>
+    <a href="/admin/api/export" class="btn btn-primary" style="margin-right:8px;">Export All Learnings (JSON)</a>
+</div>
+{% endblock %}
