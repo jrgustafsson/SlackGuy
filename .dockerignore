@@ -1,0 +1,12 @@
+.env
+.env.*
+.git
+.gitignore
+.pytest_cache
+.ruff_cache
+__pycache__
+*.pyc
+neo4j_data
+pg_data
+docs
+tests

@@ -1,0 +1,80 @@
+# Set COMPOSE_PROJECT_NAME in .env to run multiple instances on the same host.
+# Each instance gets its own network, volumes, and container names.
+
+services:
+  neo4j:
+    image: neo4j:5-community
+    ports:
+      - "${NEO4J_HTTP_PORT:-7474}:7474"
+      - "${NEO4J_BOLT_PORT:-7687}:7687"
+    volumes:
+      - neo4j_data:/data
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-changeme}
+      NEO4J_PLUGINS: '["apoc"]'
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres:
+    image: postgres:16
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: knowledgebase
+      POSTGRES_USER: kb
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kb -d knowledgebase"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  bot:
+    build: .
+    depends_on:
+      neo4j:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      # External API keys (from .env)
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN}
+      SLACK_APP_TOKEN: ${SLACK_APP_TOKEN}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      VOYAGE_API_KEY: ${VOYAGE_API_KEY}
+      # Internal service wiring (hardcoded to Docker network hostnames)
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-changeme}
+      DATABASE_URL: postgresql+asyncpg://kb:${DB_PASSWORD:-changeme}@postgres:5432/knowledgebase
+      # Optional digest settings
+      DIGEST_CHANNEL_ID: ${DIGEST_CHANNEL_ID:-}
+      DIGEST_CRON_DAY: ${DIGEST_CRON_DAY:-mon}
+      DIGEST_CRON_HOUR: ${DIGEST_CRON_HOUR:-9}
+
+  web:
+    build: .
+    command: uvicorn src.web.app:app --host 0.0.0.0 --port 8000
+    depends_on:
+      neo4j:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8000}:8000"
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      VOYAGE_API_KEY: ${VOYAGE_API_KEY}
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-changeme}
+      DATABASE_URL: postgresql+asyncpg://kb:${DB_PASSWORD:-changeme}@postgres:5432/knowledgebase
+
+volumes:
+  neo4j_data:
+  pg_data:
