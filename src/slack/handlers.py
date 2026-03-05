@@ -82,6 +82,10 @@ def register_handlers(app: App):
 
 
 def _handle_message(event: dict, say, scope: str):
+    # Skip bot's own messages and message subtypes (edits, joins, etc.)
+    if event.get("bot_id") or event.get("subtype"):
+        return
+
     raw_text = event.get("text", "")
     text = _clean_message(raw_text)
     user_id = event.get("user", "")
@@ -98,7 +102,7 @@ def _handle_message(event: dict, say, scope: str):
     logger.info("Intent: %s", intent)
 
     try:
-        if intent == "COMMAND:HELP" or intent == "UNKNOWN":
+        if intent == "COMMAND:HELP":
             _say_blocks(say, help_blocks(slack_app_module.bot_name), thread_ts, f"{slack_app_module.bot_name} Help")
 
         elif intent == "COMMAND:LIST":
@@ -122,11 +126,13 @@ def _handle_message(event: dict, say, scope: str):
         elif intent == "QUESTION":
             _handle_question(text, user_id, channel_id, say, thread_ts)
 
-        elif intent == "LEARNING":
-            _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts)
+        elif intent == "COMMAND":
+            # LLM said it's a command but no regex matched — show help
+            _say_blocks(say, help_blocks(slack_app_module.bot_name), thread_ts, f"{slack_app_module.bot_name} Help")
 
         else:
-            _say_blocks(say, help_blocks(slack_app_module.bot_name), thread_ts, f"{slack_app_module.bot_name} Help")
+            # Default: treat as a learning (LEARNING, UNKNOWN, or anything else)
+            _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts)
 
     except Exception:
         logger.exception("Error handling message")

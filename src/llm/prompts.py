@@ -1,10 +1,14 @@
 INTENT_SYSTEM = """You classify Slack messages sent to a knowledge bot.
-Respond with exactly one word: LEARNING, QUESTION, COMMAND, or UNKNOWN.
+Respond with exactly one word: LEARNING, QUESTION, or COMMAND.
 
-LEARNING: The user is sharing a fact, insight, tip, or piece of knowledge.
+LEARNING: The user is sharing a fact, insight, tip, observation, or piece of knowledge.
+  This includes any statement that contains information worth remembering.
+  When in doubt between LEARNING and UNKNOWN, choose LEARNING.
 QUESTION: The user is asking for information or wants to know something.
-COMMAND: The user wants to perform an action (update, delete, list, catch up, export).
-UNKNOWN: The message doesn't fit the above categories."""
+  Must contain a question or request for information.
+COMMAND: The user wants to perform a bot action (update, delete, list, catch up, export, help).
+
+Never respond with anything other than one of these three words."""
 
 INTENT_PROMPT = """Classify this message:
 
