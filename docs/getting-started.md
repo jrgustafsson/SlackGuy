@@ -1,0 +1,374 @@
+# Getting Started
+
+This guide walks you through obtaining every required token/key and launching KnowledgeBase. The only things you need on your machine are **Docker**, **Docker Compose**, and a **web browser** - all databases and services run inside the compose stack.
+
+---
+
+## Prerequisites
+
+| Requirement | Why |
+|---|---|
+| Docker & Docker Compose | Runs Neo4j, PostgreSQL, the bot, and the web dashboard |
+| A Slack workspace where you can create apps | The bot lives in Slack |
+| An Anthropic account | Powers intent classification, knowledge extraction, and Q&A |
+| A Voyage AI account | Generates embeddings for semantic search |
+
+---
+
+## Step 1 - Create the Slack App
+
+### 1.1 Start a new app
+
+1. Open https://api.slack.com/apps and sign in to your workspace.
+2. Click **Create New App** > **From scratch**.
+3. Name the app `KnowledgeBot` (or anything you like) and pick the workspace you want to install it in.
+4. Click **Create App**. You land on the **Basic Information** page.
+
+### 1.2 Enable Socket Mode (gives you `SLACK_APP_TOKEN`)
+
+Socket Mode lets the bot connect over a WebSocket - no public URL or ngrok required.
+
+1. In the left sidebar click **Socket Mode**.
+2. Toggle **Enable Socket Mode** to on.
+3. You are prompted to create an **App-Level Token**.
+   - Name it something like `knowledgebase-socket`.
+   - Add the scope **`connections:write`**.
+   - Click **Generate**.
+4. Copy the token that appears. It starts with **`xapp-`**.
+
+> Save this as `SLACK_APP_TOKEN` in your `.env` file later.
+
+### 1.3 Add bot token scopes (permissions)
+
+1. In the left sidebar click **OAuth & Permissions**.
+2. Scroll to **Scopes** > **Bot Token Scopes** and add all of the following:
+
+| Scope | Purpose |
+|---|---|
+| `app_mentions:read` | Receive @KnowledgeBot messages in channels |
+| `chat:write` | Send replies and digests |
+| `im:history` | Read DM messages sent to the bot |
+| `im:read` | See the list of DM conversations |
+| `im:write` | Open / send DMs |
+| `channels:history` | Read channel messages (for thread context) |
+| `reactions:read` | Read reactions for thumbs-up/down feedback |
+
+### 1.4 Subscribe to events
+
+1. In the left sidebar click **Event Subscriptions**.
+2. Toggle **Enable Events** to on.
+3. Under **Subscribe to bot events** add:
+
+| Event | Purpose |
+|---|---|
+| `app_mention` | Bot is @mentioned in a channel |
+| `message.im` | Bot receives a direct message |
+
+4. Click **Save Changes**.
+
+### 1.5 Allow DMs
+
+1. In the left sidebar click **App Home**.
+2. Under **Show Tabs**, make sure **Messages Tab** is enabled and **Allow users to send Slash commands and messages from the messages tab** is checked.
+
+### 1.6 Install to workspace (gives you `SLACK_BOT_TOKEN`)
+
+1. In the left sidebar click **Install App** (or go back to **OAuth & Permissions**).
+2. Click **Install to Workspace** and approve the permissions.
+3. Copy the **Bot User OAuth Token**. It starts with **`xoxb-`**.
+
+> Save this as `SLACK_BOT_TOKEN` in your `.env` file later.
+
+---
+
+## Step 2 - Get an Anthropic API key
+
+1. Go to https://console.anthropic.com/ and sign in (or create an account).
+2. In the left sidebar click **API Keys** (or go directly to https://console.anthropic.com/settings/keys).
+3. Click **Create Key**, give it a name like `knowledgebase`, and copy the key. It starts with **`sk-ant-`**.
+
+> Save this as `ANTHROPIC_API_KEY` in your `.env` file later.
+
+### Billing note
+
+KnowledgeBase uses:
+- **Claude Haiku** for fast intent classification (~$0.25/M input tokens)
+- **Claude Sonnet** for knowledge extraction, Q&A synthesis, and digests (~$3/M input tokens)
+
+Expected cost for a 10-30 person team: roughly **$10-30/month**.
+
+Make sure you have billing enabled or sufficient credits in your Anthropic account.
+
+---
+
+## Step 3 - Get a Voyage AI API key
+
+Voyage AI provides the embeddings that power semantic search.
+
+1. Go to https://dash.voyageai.com/ and sign in (or create an account).
+2. Navigate to **API Keys** (https://dash.voyageai.com/api-keys).
+3. Click **Create new API key**, give it a name, and copy the key. It starts with **`pa-`**.
+
+> Save this as `VOYAGE_API_KEY` in your `.env` file later.
+
+### Billing note
+
+KnowledgeBase uses the `voyage-3` model. Voyage AI offers a free tier. For a medium team expect well under $5/month.
+
+---
+
+## Step 4 - Configure the `.env` file
+
+Now bring it all together. From the project root:
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` in your editor and paste in the four keys you collected:
+
+```dotenv
+# REQUIRED - paste your actual values
+SLACK_BOT_TOKEN=xoxb-1234567890-...
+SLACK_APP_TOKEN=xapp-1-A0123456789-...
+ANTHROPIC_API_KEY=sk-ant-api03-...
+VOYAGE_API_KEY=pa-...
+
+# OPTIONAL - internal database passwords (defaults work fine)
+NEO4J_PASSWORD=changeme
+DB_PASSWORD=changeme
+```
+
+That is all you need to edit. Everything else is self-contained:
+
+| What | Where it lives | How it's wired |
+|---|---|---|
+| Neo4j (knowledge graph) | `neo4j` container, ports 7474/7687 | docker-compose hardcodes `bolt://neo4j:7687` for the bot and web containers |
+| PostgreSQL (app data) | `postgres` container, port 5432 | docker-compose hardcodes `postgresql+asyncpg://kb:<DB_PASSWORD>@postgres:5432/knowledgebase` |
+| Web dashboard | `web` container, port 8000 | Exposed on `localhost:8000` |
+| Bot | `bot` container | Connects to Slack via Socket Mode (outbound WebSocket, no inbound ports) |
+
+You do **not** need to set `NEO4J_URI`, `DATABASE_URL`, or any host/port variables - docker-compose handles all internal networking automatically.
+
+---
+
+## Step 5 - Start everything
+
+```bash
+docker compose up -d
+```
+
+Docker Compose will:
+1. Pull the `neo4j:5-community` and `postgres:16` images.
+2. Build the KnowledgeBase application image.
+3. Start Neo4j and PostgreSQL, waiting for their health checks to pass.
+4. Start the `bot` (connects to Slack) and `web` (dashboard on port 8000).
+
+### Watch the logs
+
+```bash
+# All services
+docker compose logs -f
+
+# Just the bot
+docker compose logs -f bot
+```
+
+You should see:
+```
+bot-1  | INFO src.main: Starting KnowledgeBase bot...
+bot-1  | INFO src.main: Initializing database...
+bot-1  | INFO src.main: Initializing Graphiti knowledge graph...
+bot-1  | INFO src.graph.client: Graphiti initialized and connected to Neo4j.
+bot-1  | INFO src.main: Scheduler started.
+bot-1  | INFO src.main: Slack bot is running (Socket Mode). Press Ctrl+C to stop.
+```
+
+---
+
+## Step 6 - Verify it works
+
+### 6.1 Check the web dashboard
+
+Open http://localhost:8000 in your browser. You should see the KnowledgeBase dashboard with 0 learnings and 0 entities.
+
+### 6.2 Check Neo4j browser (optional)
+
+Open http://localhost:7474. Log in with username `neo4j` and the `NEO4J_PASSWORD` from your `.env` (default: `changeme`).
+
+### 6.3 Test the bot in Slack
+
+Go to any channel where you've added the bot (or DM it directly) and try:
+
+```
+@KnowledgeBot help
+```
+
+You should get a help message listing all commands.
+
+Then add a learning:
+
+```
+@KnowledgeBot Customer Acme prefers quarterly billing and always needs PDF invoices
+```
+
+And ask a question:
+
+```
+@KnowledgeBot What do we know about Acme?
+```
+
+---
+
+## Step 7 - Optional configuration
+
+### Enable the weekly digest
+
+Set `DIGEST_CHANNEL_ID` in your `.env` to a Slack channel ID where the bot should post weekly summaries.
+
+To find a channel ID: open Slack, right-click a channel name > **View channel details** > the ID is at the bottom of the panel (starts with `C`).
+
+```dotenv
+DIGEST_CHANNEL_ID=C0123456789
+DIGEST_CRON_DAY=mon
+DIGEST_CRON_HOUR=9
+```
+
+Restart the bot after changing `.env`:
+
+```bash
+docker compose restart bot
+```
+
+### Invite the bot to channels
+
+The bot only sees messages in channels where it's been invited. In each channel:
+
+```
+/invite @KnowledgeBot
+```
+
+### Change database passwords
+
+If you change `NEO4J_PASSWORD` or `DB_PASSWORD` after the first run, you need to reset the database volumes:
+
+```bash
+docker compose down -v
+docker compose up -d
+```
+
+> **Warning:** `-v` deletes all data. Only do this if you intentionally want a fresh start.
+
+---
+
+## Running multiple instances on the same machine
+
+You can run separate KnowledgeBase stacks for different organizations on a single host. Each instance needs its own `.env` with:
+
+1. **Different API credentials** (each org has its own Slack app + tokens)
+2. **A unique `COMPOSE_PROJECT_NAME`** (isolates containers, networks, and volumes)
+3. **Non-colliding host ports** (only matters for ports exposed to the host)
+
+### What would collide with the defaults
+
+| Resource | Default | Why it collides |
+|---|---|---|
+| Neo4j browser port | `7474` | Two containers can't both bind to the same host port |
+| Neo4j bolt port | `7687` | Same reason |
+| PostgreSQL port | `5432` | Same reason |
+| Web dashboard port | `8000` | Same reason |
+| Docker volumes | `neo4j_data`, `pg_data` | Compose prefixes these with the project name - only collides if the project name is the same |
+| Docker network | auto-created | Same as volumes - scoped to project name |
+
+The internal container-to-container wiring (`bolt://neo4j:7687`, `postgresql://...@postgres:5432/...`) is unaffected - those use Docker's internal DNS within each project's network and never touch the host.
+
+### Example: two instances side by side
+
+Create two directories (or just two `.env` files - you can use `--env-file` to point at them):
+
+**Instance 1** - `.env.acme`:
+```dotenv
+COMPOSE_PROJECT_NAME=kb-acme
+
+SLACK_BOT_TOKEN=xoxb-acme-...
+SLACK_APP_TOKEN=xapp-acme-...
+ANTHROPIC_API_KEY=sk-ant-...
+VOYAGE_API_KEY=pa-...
+
+# Default ports (first instance keeps the defaults)
+NEO4J_HTTP_PORT=7474
+NEO4J_BOLT_PORT=7687
+POSTGRES_PORT=5432
+WEB_PORT=8000
+```
+
+**Instance 2** - `.env.globex`:
+```dotenv
+COMPOSE_PROJECT_NAME=kb-globex
+
+SLACK_BOT_TOKEN=xoxb-globex-...
+SLACK_APP_TOKEN=xapp-globex-...
+ANTHROPIC_API_KEY=sk-ant-...
+VOYAGE_API_KEY=pa-...
+
+# Shifted ports (avoid collision with instance 1)
+NEO4J_HTTP_PORT=7475
+NEO4J_BOLT_PORT=7688
+POSTGRES_PORT=5433
+WEB_PORT=8001
+```
+
+Start them:
+```bash
+docker compose --env-file .env.acme up -d
+docker compose --env-file .env.globex up -d
+```
+
+Manage them independently:
+```bash
+docker compose --env-file .env.acme logs -f bot
+docker compose --env-file .env.globex down
+```
+
+This gives you fully isolated stacks - separate Neo4j graphs, separate PostgreSQL databases, separate Slack connections, separate dashboards at `:8000` and `:8001`.
+
+### Can they share an Anthropic or Voyage AI key?
+
+Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store any per-organization data. If both orgs bill to the same account that's fine. Only the Slack tokens **must** differ (they're tied to a specific Slack workspace).
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Bot container exits immediately | Check `docker compose logs bot`. Usually a missing or invalid token. |
+| `Graphiti initialized` never appears | Neo4j may still be starting. The bot waits for the health check but large first-run APOC plugin installs can be slow. Wait and retry. |
+| `Connection refused` to Neo4j or PostgreSQL | Make sure you're not running local Neo4j/PostgreSQL on the same ports (7687, 5432). Stop them or change the compose port mappings. |
+| Slack says "This app can't be reached" | Ignore it - Socket Mode doesn't use HTTP. Check the bot logs; if you see "Slack bot is running" it's connected. |
+| Bot doesn't respond to @mentions | Verify the `app_mention` event subscription is enabled and the bot is invited to the channel. |
+| Bot doesn't respond to DMs | Verify **Messages Tab** is enabled in App Home settings and `message.im` is subscribed. |
+| Port already in use (multi-instance) | Set `NEO4J_HTTP_PORT`, `NEO4J_BOLT_PORT`, `POSTGRES_PORT`, `WEB_PORT` to unused ports in the second instance's `.env`. |
+
+---
+
+## Summary of all environment variables
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `SLACK_BOT_TOKEN` | Yes | - | Slack Bot User OAuth Token |
+| `SLACK_APP_TOKEN` | Yes | - | Slack App-Level Token (Socket Mode) |
+| `ANTHROPIC_API_KEY` | Yes | - | Claude API key |
+| `VOYAGE_API_KEY` | Yes | - | Voyage AI embeddings key |
+| `NEO4J_PASSWORD` | No | `changeme` | Neo4j database password |
+| `DB_PASSWORD` | No | `changeme` | PostgreSQL database password |
+| `DIGEST_CHANNEL_ID` | No | *(disabled)* | Slack channel for weekly digest |
+| `DIGEST_CRON_DAY` | No | `mon` | Day of week for digest |
+| `DIGEST_CRON_HOUR` | No | `9` | Hour (UTC) for digest |
+| `COMPOSE_PROJECT_NAME` | No | *(directory name)* | Isolates multi-instance deployments |
+| `NEO4J_HTTP_PORT` | No | `7474` | Host port for Neo4j browser |
+| `NEO4J_BOLT_PORT` | No | `7687` | Host port for Neo4j bolt |
+| `POSTGRES_PORT` | No | `5432` | Host port for PostgreSQL |
+| `WEB_PORT` | No | `8000` | Host port for web dashboard |
+
+All internal service wiring (database URIs, hostnames) is hardcoded in `docker-compose.yml` - you never need to set them. The port variables above only control which **host** ports are mapped.
