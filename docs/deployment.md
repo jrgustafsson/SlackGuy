@@ -26,18 +26,22 @@ All service-to-service communication uses Docker Compose's internal DNS:
 
 These are hardcoded in `docker-compose.yml` — you never set them in `.env`.
 
-## Data and logs on disk
+## Data and logs
 
-All persistent data lives under `./data/<COMPOSE_PROJECT_NAME>/` (defaults to `./data/default/`):
+### Database volumes
 
-| Host path | Mounted to | Contains |
+Neo4j and PostgreSQL use Docker named volumes (`neo4j_data`, `pg_data`). Docker manages permissions automatically — no host-side ownership issues.
+
+Volumes persist across `docker compose down` / `docker compose up`. For multi-instance deployments, `COMPOSE_PROJECT_NAME` prefixes the volume names (e.g. `kb-acme_neo4j_data`), so each instance is isolated.
+
+### Application logs
+
+Log files are bind-mounted to the host:
+
+| Host path | Container path | Contains |
 |---|---|---|
-| `./data/<name>/neo4j` | `/data` in neo4j | Graph database files |
-| `./data/<name>/postgres` | `/var/lib/postgresql/data` in postgres | PostgreSQL database files |
-| `./data/<name>/logs/bot` | `/app/logs` in bot | Bot application logs (rotating) |
-| `./data/<name>/logs/web` | `/app/logs` in web | Web application logs (rotating) |
-
-Data persists across `docker compose down` / `docker compose up`.
+| `./logs/bot/` | `/app/logs` in bot | `bot.log` (rotating) |
+| `./logs/web/` | `/app/logs` in web | `bot.log` (rotating, only with `--profile web`) |
 
 ### Log rotation
 
@@ -54,16 +58,15 @@ docker compose logs -f
 # Live Docker logs (bot only)
 docker compose logs -f bot
 
-# Persistent log file on host (survives docker compose down)
-tail -f ./data/default/logs/bot/bot.log
+# Persistent log file on host
+tail -f ./logs/bot/bot.log
 ```
 
 ### Wiping data
 
 ```bash
 # Stop everything and delete database volumes
-docker compose down
-rm -rf ./data/default
+docker compose down -v
 
 # Recreate from scratch
 docker compose up -d

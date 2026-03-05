@@ -294,7 +294,7 @@ You can run separate KnowledgeBase stacks for different organizations on a singl
 | Neo4j bolt port | `7687` | Same reason |
 | PostgreSQL port | `5432` | Same reason |
 | Web dashboard port | `8000` | Same reason (only if `--profile web` is used) |
-| Data directories | `./data/<name>/` | Scoped to `COMPOSE_PROJECT_NAME` — only collides if the name is the same |
+| Docker volumes | `neo4j_data`, `pg_data` | Compose prefixes with project name — only collides if the name is the same |
 | Docker network | auto-created | Same as volumes - scoped to project name |
 
 The internal container-to-container wiring (`bolt://neo4j:7687`, `postgresql://...@postgres:5432/...`) is unaffected - those use Docker's internal DNS within each project's network and never touch the host.
@@ -395,25 +395,15 @@ All internal service wiring (database URIs, hostnames) is hardcoded in `docker-c
 
 ### Data and logs on disk
 
-All persistent data is stored under `./data/<COMPOSE_PROJECT_NAME>/` (defaults to `./data/default/`):
-
-```
-data/default/
-  neo4j/         # Neo4j graph database files
-  postgres/      # PostgreSQL database files
-  logs/
-    bot/         # Bot application logs (bot.log, rotated)
-    web/         # Web application logs (bot.log, rotated)
-```
+- **Databases** use Docker named volumes (`neo4j_data`, `pg_data`) — Docker manages permissions automatically. For multi-instance setups, `COMPOSE_PROJECT_NAME` prefixes the volume names.
+- **Application logs** are bind-mounted to `./logs/bot/` and `./logs/web/` on the host.
 
 Docker log rotation is configured (5 x 10 MB per container). Application log files also rotate (5 x 10 MB). Maximum total log footprint: ~300 MB per instance.
-
-Logs persist across `docker compose down` and restarts. To view them:
 
 ```bash
 # Live Docker logs
 docker compose logs -f bot
 
 # Persistent log files on host
-tail -f ./data/default/logs/bot/bot.log
+tail -f ./logs/bot/bot.log
 ```
