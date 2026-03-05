@@ -3,16 +3,15 @@
 ## Adding a Learning
 
 ```
-User: @KnowledgeBot Customer Acme prefers quarterly billing and always needs PDF invoices
-
+User: @KnowledgeBot Acme Corp switched to quarterly billing, needs PDF invoices
 Bot: [processing indicator]
-Bot: Got it! Learned: Customer Acme prefers quarterly billing...
+Bot: Got it! Learned: Acme Corp switched to quarterly billing...
      ID: abc-123 | Scope: global
 ```
 
 **What happens:**
 1. Intent classifier detects LEARNING
-2. Graphiti extracts entities (Acme, quarterly billing, PDF invoices)
+2. Graphiti extracts entities (Acme Corp, quarterly billing, PDF invoices)
 3. Creates entity nodes and relationships in Neo4j
 4. Stores metadata in PostgreSQL
 5. Confirms in thread
@@ -20,27 +19,67 @@ Bot: Got it! Learned: Customer Acme prefers quarterly billing...
 ## Asking a Question
 
 ```
-User: @KnowledgeBot What do we know about Acme's billing preferences?
-
+User: @KnowledgeBot What's Acme's billing setup?
 Bot: [searching indicator]
-Bot: Acme prefers quarterly billing and always needs PDF invoices.
+Bot: Acme Corp uses quarterly billing and requires PDF invoices.
 ```
 
 Add "with sources" for citations:
 ```
 User: @KnowledgeBot What do we know about Acme? with sources
-
-Bot: Acme prefers quarterly billing (by @alice, 2025-01-15) and needs PDF invoices (by @bob, 2025-01-20).
+Bot: Acme uses quarterly billing (by @alice, 2025-01-15) and needs PDF invoices (by @bob, 2025-01-20).
 ```
 
 ## Discovering Relationships
 
 ```
-User: @KnowledgeBot What connects Acme to our product issues?
-
+User: @KnowledgeBot What connects Acme to gateway failures?
 Bot: [searching for connections]
-Bot: Acme reported 3 issues with Product X: ...
+Bot: Acme reported connectivity issues with gateway GW-04 after the v2.0 firmware update...
 ```
+
+## Catching Up on a Topic
+
+```
+User: @KnowledgeBot catch me up on OTA update issues
+Bot: [preparing briefing]
+Bot: ## OTA Update Issues
+     ### Firmware v2.1
+     - Sensor GW-04 drops MQTT connection when firmware < 2.1
+     - Fix deployed 2025-01-20, confirmed by @eve
+     ### Rollback procedure
+     ...
+```
+
+## Learning from a Thread
+
+Use inside any Slack thread to ingest the entire conversation:
+```
+User (in thread): @KnowledgeBot learn this thread
+Bot: [reading thread and processing]
+Bot: Got it! Thread with 8 messages
+     ID: def-456 | Scope: global
+```
+
+Great for capturing post-mortems, debug sessions, and customer call notes.
+
+## Passive Channel Listening
+
+Enable the bot to silently learn every message in a channel:
+```
+User: @KnowledgeBot listen here
+Bot: Now passively listening to this channel. All messages will be saved as learnings.
+     Use `stop listening` to disable.
+```
+
+Messages are ingested silently (no confirmation per message). The bot skips its own messages and @mention commands. Useful for channels like #incidents, #field-reports, or #customer-feedback.
+
+```
+User: @KnowledgeBot stop listening
+Bot: Stopped listening to this channel. Messages will no longer be passively ingested.
+```
+
+Listening state persists across bot restarts.
 
 ## CRUD Operations
 
@@ -49,36 +88,52 @@ Bot: Acme reported 3 issues with Product X: ...
 @KnowledgeBot list learnings about "Acme"
 @KnowledgeBot update learning <id> "corrected text"
 @KnowledgeBot delete learning <id>
-@KnowledgeBot export
 ```
 
-## Catch-Up Mode
+## Stats
 
 ```
-User: @KnowledgeBot catch me up on product features
+User: @KnowledgeBot stats
+Bot: Knowledge Base Stats
+     Total learnings: 142
+     Added this week: 23
+     Your learnings: 18
+```
 
-Bot: [preparing briefing]
-Bot: ## Product Features Overview
-     ### Feature A
-     ...
-     ### Feature B
-     ...
+## Export
+
+```
+User: @KnowledgeBot export
+Bot: [JSON dump of all learnings]
 ```
 
 ## Private Learnings (DM)
 
 DM the bot directly for private learnings:
 ```
-User (DM): The budget for Project X is $500k
-Bot: Got it! Learned: The budget for Project X... | Scope: private
+User (DM): Budget for Project X is $500k
+Bot: Got it! Learned: Budget for Project X... | Scope: private
 ```
+
+Private learnings are only queryable by you.
 
 ## Weekly Digest
 
-Posted automatically every Monday at 9am:
+Posted automatically (configurable day/time):
 ```
 Bot (in #knowledge): Weekly Knowledge Digest (15 new learnings)
-  - Customer insights: 5 new learnings about Acme, BigCorp...
-  - Product updates: 3 learnings about Feature X...
-  - New entities discovered: Acme, BigCorp, Feature X
+  - Customer insights: 5 new learnings about Acme, Northwind...
+  - Device issues: 3 learnings about GW-04 firmware...
+  - New entities discovered: Northwind, OTA v2.1, MQTT broker
+```
+
+## Greetings & Thanks
+
+The bot responds naturally to casual messages without hitting the LLM:
+```
+User: @KnowledgeBot hey!
+Bot: Hey! I'm KnowledgeBot — your team's knowledge bot. Tell me something to remember, or ask me a question!
+
+User: @KnowledgeBot thanks
+Bot: You're welcome!
 ```

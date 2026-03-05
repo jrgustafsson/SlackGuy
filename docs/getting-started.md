@@ -50,7 +50,8 @@ Socket Mode lets the bot connect over a WebSocket - no public URL or ngrok requi
 | `im:history` | Read DM messages sent to the bot |
 | `im:read` | See the list of DM conversations |
 | `im:write` | Open / send DMs |
-| `channels:history` | Read channel messages (for thread context) |
+| `channels:history` | Read channel messages (for thread context and passive listening) |
+| `groups:history` | *(optional)* Same as above but for private channels |
 | `reactions:read` | Read reactions for thumbs-up/down feedback |
 
 ### 1.4 Subscribe to events
@@ -63,8 +64,12 @@ Socket Mode lets the bot connect over a WebSocket - no public URL or ngrok requi
 |---|---|
 | `app_mention` | Bot is @mentioned in a channel |
 | `message.im` | Bot receives a direct message |
+| `message.channels` | Passive channel listening (auto-learn from channel messages) |
+| `message.groups` | *(optional)* Same as above but for private channels |
 
 4. Click **Save Changes**.
+
+> **Note:** `message.channels` is required for the `listen here` / `stop listening` feature. Without it the bot can only respond to @mentions and DMs.
 
 ### 1.5 Allow DMs
 
@@ -371,4 +376,29 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `POSTGRES_PORT` | No | `5432` | Host port for PostgreSQL |
 | `WEB_PORT` | No | `8000` | Host port for web dashboard |
 
-All internal service wiring (database URIs, hostnames) is hardcoded in `docker-compose.yml` - you never need to set them. The port variables above only control which **host** ports are mapped.
+All internal service wiring (database URIs, hostnames) is hardcoded in `docker-compose.yml` — you never need to set them. The port variables above only control which **host** ports are mapped.
+
+### Data and logs on disk
+
+All persistent data is stored under `./data/<COMPOSE_PROJECT_NAME>/` (defaults to `./data/default/`):
+
+```
+data/default/
+  neo4j/         # Neo4j graph database files
+  postgres/      # PostgreSQL database files
+  logs/
+    bot/         # Bot application logs (bot.log, rotated)
+    web/         # Web application logs (bot.log, rotated)
+```
+
+Docker log rotation is configured (5 x 10 MB per container). Application log files also rotate (5 x 10 MB). Maximum total log footprint: ~300 MB per instance.
+
+Logs persist across `docker compose down` and restarts. To view them:
+
+```bash
+# Live Docker logs
+docker compose logs -f bot
+
+# Persistent log files on host
+tail -f ./data/default/logs/bot/bot.log
+```

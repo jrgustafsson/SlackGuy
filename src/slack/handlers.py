@@ -14,6 +14,7 @@ from src.knowledge.crud import (
 )
 from src.knowledge.ingestion import ingest_learning
 from src.knowledge.intent import classify_intent
+from src.knowledge.listening import is_listening, set_listening
 from src.knowledge.retrieval import (
     answer_question,
     catchup,
@@ -61,9 +62,14 @@ def register_handlers(app: App):
         _handle_message(event, say, client, scope="global")
 
     @app.event("message")
-    def handle_dm(event, say, client):
+    def handle_message(event, say, client):
         if event.get("channel_type") == "im":
             _handle_message(event, say, client, scope="private")
+            return
+
+        # Passive channel listening — silently ingest if enabled
+        if event.get("channel_type") in ("channel", "group", None):
+            _handle_passive_listen(event)
 
     @app.action("learning_details")
     def handle_learning_details(ack, body, say):
@@ -133,6 +139,12 @@ def _handle_message(event: dict, say, client, scope: str):
 
         elif intent == "COMMAND:LEARN_THREAD":
             _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_ts)
+
+        elif intent == "COMMAND:LISTEN":
+            _handle_listen(channel_id, say, thread_ts)
+
+        elif intent == "COMMAND:STOP_LISTEN":
+            _handle_stop_listen(channel_id, say, thread_ts)
 
         elif intent == "COMMAND:EXPORT":
             _handle_export(user_id, say, thread_ts)
@@ -339,6 +351,63 @@ def _handle_export(user_id, say, thread_ts):
         )
     else:
         say(text=f"```{export_json}```", thread_ts=thread_ts)
+
+
+def _handle_listen(channel_id, say, thread_ts):
+    _run_async(set_listening(channel_id, True))
+    say(
+        text=":ear: Now passively listening to this channel. All messages will be saved as learnings.\nUse `stop listening` to disable.",
+        thread_ts=thread_ts,
+    )
+
+
+def _handle_stop_listen(channel_id, say, thread_ts):
+    _run_async(set_listening(channel_id, False))
+    say(
+        text=":mute: Stopped listening to this channel. Messages will no longer be passively ingested.",
+        thread_ts=thread_ts,
+    )
+
+
+def _handle_passive_listen(event: dict):
+    """Silently ingest channel messages when passive listening is enabled."""
+    # Skip bot messages and subtypes (edits, joins, etc.)
+    if event.get("bot_id") or event.get("subtype"):
+        return
+
+    channel_id = event.get("channel", "")
+    if not channel_id:
+        return
+
+    # Check if listening is enabled for this channel
+    listening = _run_async(is_listening(channel_id))
+    if not listening:
+        return
+
+    text = event.get("text", "").strip()
+    user_id = event.get("user", "")
+    msg_ts = event.get("ts")
+
+    if not text or not user_id:
+        return
+
+    # Don't ingest messages that look like bot commands (starts with mention)
+    if BOT_MENTION_RE.match(text):
+        return
+
+    logger.info("Passive listen ingesting from %s in %s: %s", user_id, channel_id, text[:80])
+    try:
+        _run_async(
+            ingest_learning(
+                text=text,
+                author_id=user_id,
+                channel_id=channel_id,
+                source_msg_ts=msg_ts,
+                scope="channel",
+            )
+        )
+    except Exception:
+        logger.exception("Failed to passively ingest message in channel %s", channel_id)
 
 
 def _log_feedback(item: dict, value: int):

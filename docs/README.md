@@ -1,6 +1,6 @@
 # KnowledgeBase - Team Knowledge Bot
 
-A Slack-based team knowledge bot where members can add learnings, ask questions, and discover relationships across team knowledge.
+A Slack-based team knowledge bot built for CRM and Tech/IoT teams. Capture customer insights, device debug findings, and operational knowledge — then query it all with natural language.
 
 ## Quick Start
 
@@ -24,19 +24,39 @@ pip install -e ".[dev]"
 pytest
 ```
 
-## Architecture
-
-See [architecture.md](architecture.md) for the full architecture overview.
-
 ## Key Features
 
-- **Add learnings** via @mention or DM
-- **Ask questions** with AI-synthesized answers
-- **Discover relationships** across knowledge ("What connects X to Y?")
-- **Full CRUD** (create, read, update, delete learnings)
-- **Weekly digest** summarizing new knowledge
-- **Onboarding mode** ("catch me up on...")
-- **Web dashboard** for browsing, analytics, and admin
+- **Log knowledge** — mention the bot with any fact, insight, or update
+- **Ask questions** — get AI-synthesized answers grounded in team knowledge
+- **Discover relationships** — "What connects Acme to gateway failures?"
+- **Catch up on topics** — get a structured briefing on any subject
+- **Learn from threads** — ingest an entire Slack thread (post-mortems, debug sessions)
+- **Passive channel listening** — silently capture all messages in a channel (toggle per channel)
+- **Full CRUD** — list, search, update, and delete learnings
+- **Stats & export** — knowledge base metrics and JSON export
+- **Weekly digest** — automatic summary of new knowledge posted to a channel
+- **Private notes** — DM the bot for learnings only you can query
+- **Web dashboard** — browse, search, and manage knowledge from a browser
+
+## Bot Commands
+
+| Command | Description |
+|---|---|
+| `@bot <any statement>` | Saves it as a learning |
+| `@bot <any question>` | Searches knowledge and returns an AI answer |
+| `@bot What connects X to Y?` | Discovers relationships between entities |
+| `@bot catch me up on <topic>` | Structured briefing on a topic |
+| `@bot learn this thread` | Ingests the current thread (use inside a thread) |
+| `@bot listen here` | Enables passive listening in the current channel |
+| `@bot stop listening` | Disables passive listening |
+| `@bot list my learnings` | Shows your recent learnings |
+| `@bot list learnings about "X"` | Searches learnings by topic |
+| `@bot update learning <id> "text"` | Updates a learning |
+| `@bot delete learning <id>` | Soft-deletes a learning |
+| `@bot stats` | Shows total, weekly, and personal learning counts |
+| `@bot export` | Exports all learnings as JSON |
+| `@bot help` | Shows the help message |
+| DM the bot | Same as above, but learnings are private |
 
 ## Tech Stack
 
@@ -50,3 +70,12 @@ See [architecture.md](architecture.md) for the full architecture overview.
 | Web dashboard | FastAPI + HTMX + Jinja2 |
 | Scheduler | APScheduler |
 | Deployment | Docker Compose |
+
+## Documentation
+
+- [Getting Started](getting-started.md) — full setup guide
+- [Architecture](architecture.md) — system design and components
+- [Data Model](data-model.md) — Neo4j graph and PostgreSQL schemas
+- [User Flows](user-flows.md) — detailed interaction flows
+- [Deployment](deployment.md) — Docker Compose reference
+- [Phases](phases.md) — implementation roadmap

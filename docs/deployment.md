@@ -1,6 +1,6 @@
 # Deployment Reference
 
-> **First time?** Start with **[getting-started.md](getting-started.md)** - it walks through every step including how to obtain all tokens and keys.
+> **First time?** Start with **[getting-started.md](getting-started.md)** — it walks through every step including how to obtain all tokens and keys.
 
 This page is a quick reference for the Docker Compose stack internals.
 
@@ -24,19 +24,49 @@ All service-to-service communication uses Docker Compose's internal DNS:
 | bot, web | neo4j | `bolt://neo4j:7687` |
 | bot, web | postgres | `postgresql+asyncpg://kb:<DB_PASSWORD>@postgres:5432/knowledgebase` |
 
-These are hardcoded in `docker-compose.yml` - you never set them in `.env`.
+These are hardcoded in `docker-compose.yml` — you never set them in `.env`.
 
-## Data volumes
+## Data and logs on disk
 
-| Volume | Mounted to | Contains |
+All persistent data lives under `./data/<COMPOSE_PROJECT_NAME>/` (defaults to `./data/default/`):
+
+| Host path | Mounted to | Contains |
 |---|---|---|
-| `neo4j_data` | `/data` in neo4j container | Graph database files |
-| `pg_data` | `/var/lib/postgresql/data` in postgres container | PostgreSQL database files |
+| `./data/<name>/neo4j` | `/data` in neo4j | Graph database files |
+| `./data/<name>/postgres` | `/var/lib/postgresql/data` in postgres | PostgreSQL database files |
+| `./data/<name>/logs/bot` | `/app/logs` in bot | Bot application logs (rotating) |
+| `./data/<name>/logs/web` | `/app/logs` in web | Web application logs (rotating) |
 
-Data persists across `docker compose down` / `docker compose up`. To wipe everything and start fresh:
+Data persists across `docker compose down` / `docker compose up`.
+
+### Log rotation
+
+- **Docker log driver**: `json-file` with 5 x 10 MB per container (configured in `docker-compose.yml`)
+- **Application log files**: `RotatingFileHandler` with 5 x 10 MB (`bot.log` through `bot.log.5`)
+- **Max disk usage per instance**: ~300 MB of logs
+
+### Viewing logs
 
 ```bash
-docker compose down -v
+# Live Docker logs (all services)
+docker compose logs -f
+
+# Live Docker logs (bot only)
+docker compose logs -f bot
+
+# Persistent log file on host (survives docker compose down)
+tail -f ./data/default/logs/bot/bot.log
+```
+
+### Wiping data
+
+```bash
+# Stop everything and delete database volumes
+docker compose down
+rm -rf ./data/default
+
+# Recreate from scratch
+docker compose up -d
 ```
 
 ## Common operations
@@ -56,7 +86,8 @@ docker compose up -d --build
 
 # Stop everything (keeps data)
 docker compose down
-
-# Stop everything and delete data
-docker compose down -v
 ```
+
+## Multi-instance deployments
+
+See the "Running multiple instances" section in [getting-started.md](getting-started.md). Each instance uses a different `COMPOSE_PROJECT_NAME`, which isolates containers, networks, host ports, and data directories automatically.
