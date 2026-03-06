@@ -19,6 +19,7 @@ class ExternalDbConfig:
     routing_keywords: list[str] = field(default_factory=list)
     query_timeout_seconds: int = 10
     max_rows: int = 100
+    exclude_tables: list[str] = field(default_factory=list)
     schema_annotations: dict = field(default_factory=dict)
 
     @property
@@ -50,6 +51,7 @@ def load_configs(config_path: str) -> list[ExternalDbConfig]:
             routing_keywords=db.get("routing_keywords", []),
             query_timeout_seconds=db.get("query_timeout_seconds", 10),
             max_rows=db.get("max_rows", 100),
+            exclude_tables=db.get("exclude_tables", []),
             schema_annotations=db.get("schema_annotations", {}),
         )
         if cfg.connection_url:

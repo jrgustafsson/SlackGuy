@@ -152,6 +152,27 @@ class TestSqlValidator:
         sql = validate_and_fix("SELECT name, email, status FROM users")
         assert "SELECT" in sql
 
+    def test_block_excluded_table(self):
+        with pytest.raises(SqlValidationError, match="excluded table"):
+            validate_and_fix(
+                "SELECT * FROM magic_tokens",
+                exclude_tables=["magic_tokens", "sessions"],
+            )
+
+    def test_block_excluded_table_in_join(self):
+        with pytest.raises(SqlValidationError, match="excluded table"):
+            validate_and_fix(
+                "SELECT t.id FROM trackers t JOIN sessions s ON t.id = s.tracker_id",
+                exclude_tables=["sessions"],
+            )
+
+    def test_allow_non_excluded_table(self):
+        sql = validate_and_fix(
+            "SELECT * FROM trackers",
+            exclude_tables=["sessions", "magic_tokens"],
+        )
+        assert "trackers" in sql
+
 
 # ── Router Tests ─────────────────────────────────────────────────────
 

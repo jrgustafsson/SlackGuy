@@ -335,7 +335,7 @@ def _try_db_question(text, user_id, channel_id, say, thread_ts) -> bool:
 
     # Validate
     try:
-        sql = validate_and_fix(sql, max_rows=config.max_rows)
+        sql = validate_and_fix(sql, max_rows=config.max_rows, exclude_tables=config.exclude_tables)
     except SqlValidationError as e:
         logger.warning("SQL validation blocked query for %s: %s", config.name, e)
         _say_blocks(say, error_block("Generated an unsafe query and blocked it. Try rephrasing."), thread_ts)
@@ -351,7 +351,7 @@ def _try_db_question(text, user_id, channel_id, say, thread_ts) -> bool:
         )
         if retry_sql:
             try:
-                retry_sql = validate_and_fix(retry_sql, max_rows=config.max_rows)
+                retry_sql = validate_and_fix(retry_sql, max_rows=config.max_rows, exclude_tables=config.exclude_tables)
                 result = _run_async(execute_query(retry_sql, config))
             except SqlValidationError:
                 pass

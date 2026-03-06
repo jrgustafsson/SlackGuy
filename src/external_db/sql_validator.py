@@ -65,7 +65,7 @@ class SqlValidationError(Exception):
     pass
 
 
-def validate_and_fix(sql: str, max_rows: int = 100) -> str:
+def validate_and_fix(sql: str, max_rows: int = 100, exclude_tables: list[str] | None = None) -> str:
     # Strip comments first (could hide forbidden SQL)
     sql = COMMENT_LINE_RE.sub("", sql)
     sql = COMMENT_BLOCK_RE.sub("", sql)
@@ -93,6 +93,12 @@ def validate_and_fix(sql: str, max_rows: int = 100) -> str:
         raise SqlValidationError(
             f"Query references sensitive column: {sensitive_match.group()}"
         )
+
+    # Check for excluded tables
+    if exclude_tables:
+        for table in exclude_tables:
+            if re.search(rf"\b{re.escape(table)}\b", sql, re.IGNORECASE):
+                raise SqlValidationError(f"Query references excluded table: {table}")
 
     # Check subquery depth (max 3)
     depth = _max_subquery_depth(sql)

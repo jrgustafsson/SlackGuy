@@ -80,9 +80,13 @@ async def _discover_schema(config: ExternalDbConfig) -> str:
 def _format_ddl(
     columns: list, fks: list, config: ExternalDbConfig
 ) -> str:
-    # Group columns by table, filtering out sensitive columns
+    # Group columns by table, filtering out excluded tables and sensitive columns
+    excluded = set(config.exclude_tables)
     tables: dict[str, list] = {}
     for row in columns:
+        table_name = row[1]
+        if table_name in excluded:
+            continue
         col_name = row[2]
         if SENSITIVE_COLUMN_RE.search(col_name):
             continue
