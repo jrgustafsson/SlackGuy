@@ -9,6 +9,8 @@ from src.external_db import set_configs as set_ext_db_configs
 from src.external_db.config import load_configs as load_ext_db_configs
 from src.external_db.connections import close_engines, init_engines
 from src.graph.client import init_graphiti, close_graphiti
+from src.connectors import set_configs as set_connector_configs
+from src.connectors.config import load_configs as load_connector_configs
 from src.scheduler.jobs import start_scheduler
 from src.slack.app import create_slack_app
 
@@ -60,7 +62,19 @@ def main():
     get_loop()
     run_async(_async_init())
 
+    # Load document source connectors (SharePoint, etc.)
+    connector_configs = load_connector_configs(settings.connector_config_path)
+    set_connector_configs(connector_configs)
+
     scheduler = start_scheduler()
+
+    # Schedule periodic connector syncs
+    if connector_configs:
+        from src.connectors.scheduler import schedule_connector_syncs, run_initial_sync
+
+        schedule_connector_syncs(scheduler, connector_configs)
+        run_initial_sync(connector_configs)
+
     logger.info("Scheduler started.")
 
     run_async(_reload_reminders())

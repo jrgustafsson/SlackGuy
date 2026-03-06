@@ -1,0 +1,17 @@
+{
+  "connectors": [
+    {
+      "name": "team_sharepoint",
+      "type": "sharepoint",
+      "display_name": "Team SharePoint",
+      "tenant_id": "your-azure-tenant-id",
+      "client_id": "your-app-client-id",
+      "site_ids": ["your-sharepoint-site-id"],
+      "folder_paths": ["General", "Knowledge Base"],
+      "file_extensions": [".docx", ".pdf", ".txt", ".md", ".xlsx", ".pptx"],
+      "max_file_size_mb": 20,
+      "sync_interval_hours": 6,
+      "scope": "global"
+    }
+  ]
+}

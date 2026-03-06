@@ -267,8 +267,18 @@ async def _find_source_links(question: str, limit: int = 10) -> str:
         for _, lr in scored[:limit]:
             author = lr.author_name or lr.author_id
             date = lr.created_at.strftime("%Y-%m-%d")
-            link = f"<{lr.source_url}|View message>"
-            lines.append(f"- {author} ({date}): {link}")
+            source_type = getattr(lr, "source_type", "slack") or "slack"
+            if source_type == "sharepoint":
+                link = f"<{lr.source_url}|View in SharePoint>"
+                badge = "[SharePoint]"
+            elif source_type != "slack":
+                link = f"<{lr.source_url}|View source>"
+                badge = f"[{source_type}]"
+            else:
+                link = f"<{lr.source_url}|View message>"
+                badge = ""
+            prefix = f"{badge} " if badge else ""
+            lines.append(f"- {prefix}{author} ({date}): {link}")
         return "\n".join(lines)
     except Exception:
         logger.exception("Failed to find source links")

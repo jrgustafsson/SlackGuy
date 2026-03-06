@@ -21,6 +21,7 @@ class Learning(Base):
     author_name: Mapped[str | None] = mapped_column(String(100))
     source_msg_ts: Mapped[str | None] = mapped_column(String(50))
     source_url: Mapped[str | None] = mapped_column(String(500))
+    source_type: Mapped[str | None] = mapped_column(String(50), default="slack")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
@@ -79,6 +80,27 @@ class Reminder(Base):
 
     def __repr__(self) -> str:
         return f"<Reminder {self.id} for {self.user_id} at {self.remind_at}>"
+
+
+class ConnectorDocument(Base):
+    __tablename__ = "connector_documents"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    connector_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(500), nullable=False)
+    external_url: Mapped[str | None] = mapped_column(String(1000))
+    title: Mapped[str | None] = mapped_column(String(500))
+    last_modified: Mapped[str | None] = mapped_column(String(100))
+    last_synced: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    learning_id: Mapped[uuid.UUID | None] = mapped_column()
+
+    __table_args__ = (
+        Index("idx_connector_docs_name_extid", "connector_name", "external_id", unique=True),
+        Index("idx_connector_docs_connector", "connector_name"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<ConnectorDocument {self.connector_name}:{self.external_id}>"
 
 
 class BotConfig(Base):

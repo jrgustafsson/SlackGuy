@@ -36,6 +36,7 @@ pytest
 - **Learn from threads** — ingest an entire Slack thread (post-mortems, debug sessions)
 - **Passive channel listening** — silently capture all messages in a channel (toggle per channel)
 - **Query external databases** — ask natural-language questions against live CRM/IoT databases (LLM-generated SQL with safety guardrails)
+- **SharePoint integration** — periodically sync documents from SharePoint into the knowledge graph (supports Word, PDF, Excel, PowerPoint, and plain text)
 - **Full CRUD** — list, search, update, and delete learnings
 - **Stats & export** — knowledge base metrics and JSON export
 - **Weekly digest** — automatic summary of new knowledge posted to a channel

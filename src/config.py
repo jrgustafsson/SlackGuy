@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     # External databases
     external_db_config_path: str = "external_databases.json"
 
+    # Document source connectors (SharePoint, etc.)
+    connector_config_path: str = "connectors.json"
+
     @property
     def sync_database_url(self) -> str:
         return self.database_url.replace("+asyncpg", "").replace(

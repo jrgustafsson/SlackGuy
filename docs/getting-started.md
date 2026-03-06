@@ -286,6 +286,129 @@ The bot will auto-discover table schemas and route questions based on keywords. 
 
 > **Security:** Always use read-only PostgreSQL users. The bot also validates all generated SQL (blocks writes, sensitive columns like passwords/tokens, system catalogs) and enforces query timeouts and row limits.
 
+### Connect SharePoint (or other document sources)
+
+KnowledgeBase can periodically sync documents from SharePoint into the knowledge graph, so team members can ask questions about information that lives outside Slack.
+
+#### 1. Register an Azure AD (Entra ID) application
+
+1. Go to the [Azure Portal](https://portal.azure.com/) and sign in with a work/school account that has admin access to your Azure AD tenant.
+2. Navigate to **Microsoft Entra ID** > **App registrations** > **New registration**.
+3. Fill in:
+   - **Name**: `KnowledgeBase SharePoint Reader` (or any name you like)
+   - **Supported account types**: "Accounts in this organizational directory only"
+   - **Redirect URI**: leave blank (not needed for app-only auth)
+4. Click **Register**. You land on the app's **Overview** page.
+5. Copy the **Application (client) ID** and **Directory (tenant) ID** — you'll need both.
+
+#### 2. Create a client secret
+
+1. In the app registration, go to **Certificates & secrets** > **Client secrets** > **New client secret**.
+2. Give it a description (e.g. `knowledgebase`) and pick an expiry (e.g. 24 months).
+3. Click **Add** and immediately copy the **Value** (you won't see it again).
+
+#### 3. Grant SharePoint read permissions
+
+1. In the app registration, go to **API permissions** > **Add a permission**.
+2. Choose **Microsoft Graph** > **Application permissions**.
+3. Search for and add **`Sites.Read.All`** (reads files from all SharePoint sites).
+4. Click **Add permissions**.
+5. Click **Grant admin consent for [your org]** (requires Global Admin or Privileged Role Administrator).
+
+After granting consent, the **Status** column should show a green checkmark for `Sites.Read.All`.
+
+#### 4. Find your SharePoint Site ID
+
+You need the site ID for each SharePoint site you want to index. The easiest way:
+
+```bash
+# Replace {your-tenant} and {site-name} with your values
+# e.g., contoso.sharepoint.com and sites/Engineering
+curl -s "https://graph.microsoft.com/v1.0/sites/{your-tenant}.sharepoint.com:/sites/{site-name}" \
+  -H "Authorization: Bearer <token>" | jq '.id'
+```
+
+Or use the [Graph Explorer](https://developer.microsoft.com/en-us/graph/graph-explorer) to query `GET https://graph.microsoft.com/v1.0/sites/{hostname}:/sites/{site-path}` and copy the `id` from the response.
+
+The site ID looks like: `contoso.sharepoint.com,guid1,guid2`
+
+#### 5. Configure the connector
+
+```bash
+cp connectors.json.example connectors.json
+```
+
+Edit `connectors.json`:
+
+```json
+{
+  "connectors": [
+    {
+      "name": "team_sharepoint",
+      "type": "sharepoint",
+      "display_name": "Team SharePoint",
+      "tenant_id": "your-tenant-id-from-step-1",
+      "client_id": "your-client-id-from-step-1",
+      "site_ids": ["your-site-id-from-step-4"],
+      "folder_paths": ["General", "Knowledge Base"],
+      "file_extensions": [".docx", ".pdf", ".txt", ".md", ".xlsx", ".pptx"],
+      "sync_interval_hours": 6,
+      "scope": "global"
+    }
+  ]
+}
+```
+
+Key fields:
+- **`site_ids`** — which SharePoint sites to crawl (leave `drive_ids` empty to use each site's default document library)
+- **`folder_paths`** — limit to specific folders (empty = entire library). These are top-level folder names within the document library.
+- **`sync_interval_hours`** — how often to re-sync (checks for new/modified files)
+- **`scope`** — `"global"` makes documents visible to everyone; `"channel"` would scope to a specific channel
+
+#### 6. Set the client secret in `.env`
+
+```dotenv
+CONNECTOR_TEAM_SHAREPOINT_CLIENT_SECRET=your-secret-from-step-2
+```
+
+The env var name follows the pattern `CONNECTOR_<NAME>_CLIENT_SECRET` where `<NAME>` is the uppercase connector name from `connectors.json`.
+
+#### 7. Restart the bot
+
+```bash
+docker compose restart bot
+```
+
+On startup you should see logs like:
+```
+bot-1  | INFO src.connectors.config: Loaded connector: team_sharepoint (type=sharepoint)
+bot-1  | INFO src.connectors.sharepoint: SharePoint connector 'team_sharepoint' authenticated
+bot-1  | INFO src.connectors.sync: Connector 'team_sharepoint' sync complete: 42/42 documents synced
+```
+
+After the initial sync, the bot will re-sync every N hours (per `sync_interval_hours`). Only new or modified documents are re-ingested.
+
+#### Supported file types
+
+| Extension | Parser |
+|-----------|--------|
+| `.docx` | Word documents (paragraphs + tables) |
+| `.pdf` | PDF text extraction |
+| `.xlsx` | Excel spreadsheets (all sheets, cell values) |
+| `.pptx` | PowerPoint presentations (slide text) |
+| `.txt`, `.md`, `.csv`, `.json`, `.log` | Plain text |
+
+Files larger than `max_file_size_mb` (default 20 MB) are skipped.
+
+#### How it appears in answers
+
+When users ask questions, SharePoint-sourced knowledge is searched alongside Slack learnings. Source citations show `[SharePoint]` badges with direct links:
+
+```
+- [SharePoint] Johan (2026-03-01): View in SharePoint
+- Alice (2026-03-05): View message
+```
+
 ### Invite the bot to channels
 
 The bot only sees messages in channels where it's been invited. In each channel:
@@ -421,6 +544,8 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `WEB_PORT` | No | `8000` | Host port for web dashboard |
 | `EXTERNAL_DB_CONFIG_PATH` | No | `external_databases.json` | Path to external DB config file |
 | `EXT_DB_<NAME>_URL` | No | - | Connection URL for each external database (use read-only users) |
+| `CONNECTOR_CONFIG_PATH` | No | `connectors.json` | Path to document connector config file |
+| `CONNECTOR_<NAME>_CLIENT_SECRET` | No | - | Client secret for each connector (e.g. SharePoint Azure AD app) |
 
 All internal service wiring (database URIs, hostnames) is hardcoded in `docker-compose.yml` — you never need to set them. The port variables above only control which **host** ports are mapped.
 
