@@ -13,6 +13,10 @@ def test_command_patterns():
     assert classify_intent("catch up on billing") == "COMMAND:CATCHUP"
     assert classify_intent("export") == "COMMAND:EXPORT"
     assert classify_intent("help") == "COMMAND:HELP"
+    assert classify_intent("action points") == "COMMAND:ACTION_POINTS"
+    assert classify_intent("action items from this thread") == "COMMAND:ACTION_POINTS"
+    assert classify_intent("extract actions") == "COMMAND:ACTION_POINTS"
+    assert classify_intent("meeting actions") == "COMMAND:ACTION_POINTS"
 
 
 @patch("src.knowledge.intent.chat")

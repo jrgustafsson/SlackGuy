@@ -165,6 +165,19 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
+                    "*:clipboard: Action points*\n"
+                    f"Extract action items from meeting notes or threads:\n"
+                    f"• Reply `{mention} action points` in a thread to extract from the conversation\n"
+                    f"• `{mention} action points <paste meeting notes>` for inline text\n"
+                    "Identifies assignees from @mentions and deadlines. Notes are also saved as a learning.\n"
+                ),
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
                     "*:ear: Passive channel listening*\n"
                     f"• `{mention} listen here` — silently learn every message in this channel\n"
                     f"• `{mention} stop listening` — turn off passive learning\n"
@@ -207,6 +220,49 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             ],
         },
     ]
+
+
+def action_points_blocks(
+    items: list[dict], learning_id: str | None = None
+) -> list[dict]:
+    blocks: list[dict] = [
+        {
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": f"Action Points ({len(items)} item{'s' if len(items) != 1 else ''})",
+            },
+        },
+    ]
+
+    for i, item in enumerate(items, 1):
+        assignee = item.get("assignee", "unassigned")
+        deadline = item.get("deadline")
+        line = f"{i}. *{item['task']}*"
+        if assignee and assignee != "unassigned":
+            line += f" — {assignee}"
+        elif assignee == "unassigned":
+            line += " — _unassigned_"
+        if deadline:
+            line += f" (by {deadline})"
+        blocks.append({
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": line},
+        })
+
+    if learning_id:
+        blocks.append({"type": "divider"})
+        blocks.append({
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": f":brain: Meeting notes also saved as learning (`{learning_id}`)",
+                },
+            ],
+        })
+
+    return blocks
 
 
 def digest_blocks(digest_text: str, count: int) -> list[dict]:

@@ -6,6 +6,7 @@ import uuid
 
 from slack_bolt import App
 
+from src.knowledge.actions import extract_action_points
 from src.knowledge.crud import (
     count_learnings,
     list_learnings_sync,
@@ -22,6 +23,7 @@ from src.knowledge.retrieval import (
 )
 from src.slack import app as slack_app_module
 from src.slack.formatters import (
+    action_points_blocks,
     answer_blocks,
     error_block,
     help_blocks,
@@ -45,6 +47,28 @@ CONNECT_RE = re.compile(
 
 def _clean_message(text: str) -> str:
     return BOT_MENTION_RE.sub("", text).strip()
+
+
+def _get_permalink(client, channel_id: str, message_ts: str) -> str | None:
+    """Get a Slack permalink for a message. Returns None on failure."""
+    try:
+        result = client.chat_getPermalink(channel=channel_id, message_ts=message_ts)
+        return result.get("permalink")
+    except Exception:
+        logger.debug("Could not get permalink for %s/%s", channel_id, message_ts)
+        return None
+
+
+def _resolve_user_name(client, user_id: str) -> str | None:
+    """Resolve a Slack user ID to their display name."""
+    try:
+        result = client.users_info(user=user_id)
+        user = result.get("user", {})
+        profile = user.get("profile", {})
+        return profile.get("display_name") or profile.get("real_name") or user.get("name")
+    except Exception:
+        logger.debug("Could not resolve user name for %s", user_id)
+        return None
 
 
 def _say_blocks(say, blocks: list[dict], thread_ts: str | None = None, fallback: str = " "):
@@ -137,6 +161,9 @@ def _handle_message(event: dict, say, client, scope: str):
         elif intent == "COMMAND:CATCHUP":
             _handle_catchup(text, user_id, channel_id, say, thread_ts)
 
+        elif intent == "COMMAND:ACTION_POINTS":
+            _handle_action_points(event, user_id, channel_id, scope, say, client, thread_ts)
+
         elif intent == "COMMAND:LEARN_THREAD":
             _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_ts)
 
@@ -154,21 +181,27 @@ def _handle_message(event: dict, say, client, scope: str):
 
         else:
             # Default: treat as a learning (LEARNING, UNKNOWN, or anything else)
-            _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts)
+            _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts, client)
 
     except Exception:
         logger.exception("Error handling message")
         _say_blocks(say, error_block("Something went wrong. Please try again."), thread_ts, "Error")
 
 
-def _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts):
+def _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts, client=None):
     say(text=":hourglass_flowing_sand: Processing your learning...", thread_ts=thread_ts)
+
+    author_name = _resolve_user_name(client, user_id) if client else None
+    source_url = _get_permalink(client, channel_id, msg_ts) if client and msg_ts else None
+
     learning = _run_async(
         ingest_learning(
             text=text,
             author_id=user_id,
+            author_name=author_name,
             channel_id=channel_id,
             source_msg_ts=msg_ts,
+            source_url=source_url,
             scope=scope,
         )
     )
@@ -318,19 +351,124 @@ def _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_
 
     logger.info("Thread learning: %d messages", len(lines))
 
+    author_name = _resolve_user_name(client, user_id)
+    source_url = _get_permalink(client, channel_id, actual_thread_ts)
+
     # Ingest each message as a separate Graphiti episode for better entity extraction
     learning = _run_async(
         ingest_messages(
             messages=lines,
             author_id=user_id,
+            author_name=author_name,
             channel_id=channel_id,
             source_msg_ts=actual_thread_ts,
+            source_url=source_url,
             scope=scope,
         )
     )
     count = len(lines)
     summary = f"Thread with {count} message{'s' if count != 1 else ''}"
     _say_blocks(say, learning_confirmation(learning, summary), thread_ts, f"Learned: {summary}")
+
+
+def _fetch_thread_messages(event, channel_id, client):
+    """Fetch all human messages from a thread. Returns list of formatted lines."""
+    actual_thread_ts = event.get("thread_ts")
+    if not actual_thread_ts:
+        return None, None
+
+    all_messages = []
+    cursor = None
+    while True:
+        kwargs = {"channel": channel_id, "ts": actual_thread_ts, "limit": 200}
+        if cursor:
+            kwargs["cursor"] = cursor
+        result = client.conversations_replies(**kwargs)
+        all_messages.extend(result.get("messages", []))
+        cursor = result.get("response_metadata", {}).get("next_cursor")
+        if not cursor:
+            break
+
+    command_ts = event.get("ts")
+    lines = []
+    for msg in all_messages:
+        if msg.get("bot_id") or msg.get("subtype"):
+            continue
+        if msg.get("ts") == command_ts:
+            continue
+        msg_text = (msg.get("text") or "").strip()
+        if not msg_text:
+            continue
+        user = msg.get("user", "unknown")
+        lines.append(f"<@{user}>: {msg_text}")
+
+    return lines, actual_thread_ts
+
+
+def _handle_action_points(event, user_id, channel_id, scope, say, client, thread_ts):
+    """Extract action points from a thread or the message text."""
+    raw_text = _clean_message(event.get("text", ""))
+
+    # Remove the command prefix to get any inline text
+    inline_text = re.sub(
+        r"^(action\s*(?:points|items)|extract\s+actions?|meeting\s+actions?)\s*",
+        "", raw_text, flags=re.IGNORECASE,
+    ).strip()
+
+    # Check if we're in a thread
+    actual_thread_ts = event.get("thread_ts")
+    text_to_analyze = ""
+
+    if actual_thread_ts:
+        say(text=":clipboard: Reading thread and extracting action points...", thread_ts=thread_ts)
+        try:
+            lines, _ = _fetch_thread_messages(event, channel_id, client)
+        except Exception:
+            logger.exception("Failed to fetch thread for action points")
+            say(text="Could not read thread messages.", thread_ts=thread_ts)
+            return
+        if not lines:
+            say(text="No messages found in this thread.", thread_ts=thread_ts)
+            return
+        text_to_analyze = "\n".join(lines)
+    elif inline_text:
+        say(text=":clipboard: Extracting action points...", thread_ts=thread_ts)
+        text_to_analyze = inline_text
+    else:
+        say(
+            text="Use this command in a thread, or provide meeting notes after the command.\n"
+                 'Example: `action points <paste meeting notes here>`',
+            thread_ts=thread_ts,
+        )
+        return
+
+    items = _run_async(extract_action_points(text_to_analyze))
+
+    if not items:
+        say(text="No clear action items found in the text.", thread_ts=thread_ts)
+        return
+
+    # Also ingest the content as a learning
+    author_name = _resolve_user_name(client, user_id)
+    source_url = _get_permalink(client, channel_id, actual_thread_ts or event.get("ts", ""))
+    learning = _run_async(
+        ingest_learning(
+            text=text_to_analyze,
+            author_id=user_id,
+            author_name=author_name,
+            channel_id=channel_id,
+            source_msg_ts=actual_thread_ts or event.get("ts"),
+            source_url=source_url,
+            scope=scope,
+        )
+    )
+
+    _say_blocks(
+        say,
+        action_points_blocks(items, str(learning.id)),
+        thread_ts,
+        f"Action Points ({len(items)} items)",
+    )
 
 
 def _handle_stats(user_id, say, thread_ts):

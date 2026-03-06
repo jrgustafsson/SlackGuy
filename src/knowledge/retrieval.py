@@ -4,8 +4,10 @@ import uuid
 from datetime import datetime, timezone
 
 from src.config import settings
+from sqlalchemy import select
+
 from src.db.database import async_session
-from src.db.models import QueryLog
+from src.db.models import Learning, QueryLog
 from src.graph.client import search as graphiti_search
 from src.graph.queries import find_paths_between
 from src.llm.client import achat
@@ -41,6 +43,11 @@ async def answer_question(
 
     results = _deduplicate(results)
     context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
+
+    if with_sources:
+        source_links = await _find_source_links(question)
+        if source_links:
+            context += "\n\nSource message links:\n" + source_links
 
     prompt_template = SYNTHESIS_WITH_SOURCES_PROMPT if with_sources else SYNTHESIS_PROMPT
     answer = await achat(
@@ -186,6 +193,46 @@ def _format_paths(paths: list[dict]) -> str:
                 path_parts.append(f"--[{rels[j]}]-->")
         lines.append(f"Path {i}: {' '.join(path_parts)}")
     return "\n".join(lines)
+
+
+async def _find_source_links(question: str, limit: int = 10) -> str:
+    """Search PostgreSQL learnings for source URLs matching the question keywords."""
+    # Extract meaningful keywords (skip short/common words)
+    words = [w for w in question.lower().split() if len(w) > 3]
+    if not words:
+        return ""
+
+    try:
+        async with async_session() as session:
+            query = (
+                select(Learning)
+                .where(Learning.is_deleted.is_(False))
+                .where(Learning.source_url.isnot(None))
+                .order_by(Learning.created_at.desc())
+                .limit(100)
+            )
+            result = await session.execute(query)
+            learnings = result.scalars().all()
+
+        # Score learnings by keyword overlap with the question
+        scored = []
+        for lr in learnings:
+            text_lower = lr.original_text.lower()
+            hits = sum(1 for w in words if w in text_lower)
+            if hits > 0:
+                scored.append((hits, lr))
+        scored.sort(key=lambda x: x[0], reverse=True)
+
+        lines = []
+        for _, lr in scored[:limit]:
+            author = lr.author_name or lr.author_id
+            date = lr.created_at.strftime("%Y-%m-%d")
+            link = f"<{lr.source_url}|View message>"
+            lines.append(f"- {author} ({date}): {link}")
+        return "\n".join(lines)
+    except Exception:
+        logger.exception("Failed to find source links")
+        return ""
 
 
 async def _log_query(

@@ -33,7 +33,9 @@ SYNTHESIS_WITH_SOURCES_PROMPT = """Context from team knowledge:
 
 Question: {question}
 
-Include source citations (author and date) for each piece of information in your answer."""
+Include source citations for each piece of information in your answer.
+For each fact, cite the author and date. When a Slack message link is available,
+include it as a clickable reference so the reader can jump to the original message."""
 
 DIGEST_SYSTEM = """You are a team knowledge assistant creating a weekly digest.
 Summarize the new learnings added this week in a clear, organized format.
@@ -57,5 +59,23 @@ Related knowledge entries:
 {context}
 
 Create a structured briefing on this topic."""
+
+ACTION_POINTS_SYSTEM = """You extract action items from meeting notes or conversations.
+For each action item, identify:
+1. The task or action to be done (clear, concise description)
+2. The assignee — use the exact Slack user mention format <@UXXXXXX> as found in the text
+3. Any deadline or timeframe mentioned
+
+Return ONLY a valid JSON array of objects with keys: "task", "assignee", "deadline".
+- If no assignee is clear for an item, set assignee to "unassigned".
+- If no deadline is mentioned, set deadline to null.
+- Only include clear, actionable items — not general discussion points or observations.
+- Keep task descriptions concise but specific enough to act on."""
+
+ACTION_POINTS_PROMPT = """Extract action items from the following text:
+
+{text}
+
+Return ONLY a valid JSON array, no other text or markdown formatting."""
 
 INGESTION_CONFIRM = """Got it! Learned: {summary}"""

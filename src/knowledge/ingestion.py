@@ -54,6 +54,7 @@ async def ingest_learning(
     author_name: str | None = None,
     channel_id: str | None = None,
     source_msg_ts: str | None = None,
+    source_url: str | None = None,
     scope: str = "global",
 ) -> Learning:
     group_id = _scope_to_group_id(scope, author_id, channel_id)
@@ -61,10 +62,16 @@ async def ingest_learning(
         "author_id": author_id,
         "author_name": author_name,
         "channel_id": channel_id,
+        "source_url": source_url,
     }
 
+    # Prefix content with author attribution for graph provenance
+    attributed_text = text
+    if author_name:
+        attributed_text = f"(Shared by {author_name}): {text}"
+
     # Split long content into chunks for better graph extraction
-    chunks = _split_into_chunks(text) if len(text) > _CHUNK_THRESHOLD else [text]
+    chunks = _split_into_chunks(attributed_text) if len(attributed_text) > _CHUNK_THRESHOLD else [attributed_text]
 
     episode_ids = []
     for chunk in chunks:
@@ -89,6 +96,7 @@ async def ingest_learning(
         author_id=author_id,
         author_name=author_name,
         source_msg_ts=source_msg_ts,
+        source_url=source_url,
     )
 
     async with async_session() as session:
@@ -106,6 +114,7 @@ async def ingest_messages(
     author_name: str | None = None,
     channel_id: str | None = None,
     source_msg_ts: str | None = None,
+    source_url: str | None = None,
     scope: str = "global",
 ) -> Learning:
     """Ingest multiple messages as separate Graphiti episodes, one PostgreSQL learning."""
@@ -114,6 +123,7 @@ async def ingest_messages(
         "author_id": author_id,
         "author_name": author_name,
         "channel_id": channel_id,
+        "source_url": source_url,
     }
 
     episode_ids = []
@@ -139,6 +149,7 @@ async def ingest_messages(
         author_id=author_id,
         author_name=author_name,
         source_msg_ts=source_msg_ts,
+        source_url=source_url,
     )
 
     async with async_session() as session:

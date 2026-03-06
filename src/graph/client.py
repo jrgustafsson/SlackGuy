@@ -110,6 +110,8 @@ async def add_episode(
             parts.append(f"by {metadata['author_name']}")
         if metadata.get("channel_id"):
             parts.append(f"in channel {metadata['channel_id']}")
+        if metadata.get("source_url"):
+            parts.append(f"| {metadata['source_url']}")
         source_desc = " ".join(parts)
 
     # Serialize episodes and retry on rate limits

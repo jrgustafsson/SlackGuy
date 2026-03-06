@@ -15,6 +15,7 @@ COMMAND_PATTERNS = [
     (r"^list\s+(my\s+)?learnings?\b", "LIST"),
     (r"^catch\s*(me\s+)?up\b", "CATCHUP"),
     (r"^export\b", "EXPORT"),
+    (r"^(action\s*(?:points|items)|extract\s+actions?|meeting\s+actions?)\b", "ACTION_POINTS"),
     (r"^(learn|save|ingest)\s+(from\s+)?(this\s+)?thread\b", "LEARN_THREAD"),
     (r"^listen\s+here\b", "LISTEN"),
     (r"^stop\s+listening\b", "STOP_LISTEN"),
