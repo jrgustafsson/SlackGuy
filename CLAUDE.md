@@ -97,7 +97,7 @@ See `.env.example` for full reference.
 
 - Python 3.11+, ruff for linting (line-length 100)
 - Tests: `pytest` with `pytest-asyncio` (auto mode)
-- No Alembic auto-migration on startup — run manually or use `init_db()` which creates tables via SQLAlchemy metadata
+- Alembic migrations run automatically on startup via `init_db()`. Migrations are idempotent (safe to re-run). `create_all` handles new tables, `alembic upgrade head` handles schema changes to existing tables.
 
 ## Commit Convention
 
