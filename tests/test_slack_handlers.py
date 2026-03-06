@@ -1,4 +1,11 @@
 import re
+import sys
+from unittest.mock import MagicMock
+
+# Pre-load src.slack.app as a mock to break the circular import chain
+# (handlers -> slack.app -> handlers)
+if "src.slack.app" not in sys.modules:
+    sys.modules["src.slack.app"] = MagicMock()
 
 from src.slack.handlers import BOT_MENTION_RE, CONNECT_RE, UPDATE_RE, DELETE_RE, CATCHUP_RE
 

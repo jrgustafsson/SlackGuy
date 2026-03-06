@@ -1,0 +1,36 @@
+{
+  "databases": [
+    {
+      "name": "crm",
+      "display_name": "CRM System",
+      "description": "Customer relationship management database with accounts, contacts, deals, and activities",
+      "env_prefix": "EXT_DB_CRM",
+      "schemas": ["public"],
+      "routing_keywords": ["customer", "client", "account", "deal", "sales", "revenue", "contact", "pipeline"],
+      "query_timeout_seconds": 10,
+      "max_rows": 100,
+      "schema_annotations": {
+        "accounts": {
+          "_description": "Company accounts",
+          "status": { "description": "Lifecycle status", "enum_values": ["active", "churned", "prospect"] }
+        }
+      }
+    },
+    {
+      "name": "iot",
+      "display_name": "IoT Platform",
+      "description": "IoT device management database with devices, sensors, firmware, and telemetry data",
+      "env_prefix": "EXT_DB_IOT",
+      "schemas": ["public"],
+      "routing_keywords": ["device", "sensor", "tracker", "gateway", "firmware", "fleet", "battery", "signal", "telemetry", "iot"],
+      "query_timeout_seconds": 10,
+      "max_rows": 100,
+      "schema_annotations": {
+        "devices": {
+          "_description": "Physical IoT devices/trackers",
+          "status": { "description": "Device status", "enum_values": ["online", "offline", "maintenance"] }
+        }
+      }
+    }
+  ]
+}

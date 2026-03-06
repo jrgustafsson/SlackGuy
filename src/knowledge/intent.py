@@ -9,6 +9,7 @@ logger = logging.getLogger(__name__)
 
 # Order matters: more specific patterns first
 COMMAND_PATTERNS = [
+    (r"^query\s+\w+\s*:", "QUERY_DB"),
     (r"^(update|edit)\s+learning\b", "UPDATE"),
     (r"^delete\s+learning\b", "DELETE"),
     (r"^(list|search)\s+learnings?\s+about\b", "SEARCH"),

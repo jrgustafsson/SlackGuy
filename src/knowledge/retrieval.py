@@ -14,6 +14,8 @@ from src.llm.client import achat
 from src.llm.prompts import (
     CATCHUP_PROMPT,
     CATCHUP_SYSTEM,
+    DB_SYNTHESIS_PROMPT,
+    DB_SYNTHESIS_SYSTEM,
     SYNTHESIS_PROMPT,
     SYNTHESIS_SYSTEM,
     SYNTHESIS_WITH_SOURCES_PROMPT,
@@ -117,6 +119,44 @@ async def catchup(
     )
 
     await _log_query(f"catchup: {topic}", answer, user_id, channel_id, start)
+    return answer
+
+
+async def answer_db_question(
+    question: str,
+    db_name: str,
+    db_results_text: str,
+    user_id: str | None = None,
+    channel_id: str | None = None,
+) -> str:
+    start = time.monotonic()
+
+    # Optionally search Graphiti for complementary team knowledge
+    team_context = ""
+    try:
+        results = await graphiti_search(question, num_results=5)
+        if results:
+            results = _deduplicate(results)
+            context = _format_context(results, max_chars=4000)
+            team_context = f"Related team knowledge:\n{context}"
+    except Exception:
+        logger.debug("Graphiti search failed during DB question, continuing without it")
+
+    prompt = DB_SYNTHESIS_PROMPT.format(
+        db_name=db_name,
+        db_results=db_results_text,
+        team_context=team_context,
+        question=question,
+    )
+
+    answer = await achat(
+        prompt,
+        system=DB_SYNTHESIS_SYSTEM,
+        model=settings.synthesis_model,
+        max_tokens=1500,
+    )
+
+    await _log_query(f"[db:{db_name}] {question}", answer, user_id, channel_id, start)
     return answer
 
 

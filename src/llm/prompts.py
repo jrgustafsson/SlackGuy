@@ -79,3 +79,37 @@ ACTION_POINTS_PROMPT = """Extract action items from the following text:
 Return ONLY a valid JSON array, no other text or markdown formatting."""
 
 INGESTION_CONFIRM = """Got it! Learned: {summary}"""
+
+SQL_GENERATION_SYSTEM = """You are a SQL expert. Given a database schema and a natural language question,
+generate a single PostgreSQL SELECT query that answers the question.
+
+Rules:
+- ONLY generate SELECT queries. Never INSERT, UPDATE, DELETE, DROP, or any other write operation.
+- Use the provided schema to determine correct table and column names.
+- Use JOINs when data spans multiple tables.
+- Use appropriate aggregations (COUNT, SUM, AVG, etc.) when the question asks for summaries.
+- Keep queries simple and efficient.
+- Always include a reasonable LIMIT (max 100 rows) unless doing aggregation.
+- Return ONLY the SQL query, no explanation. Wrap it in ```sql ... ``` markers."""
+
+SQL_GENERATION_PROMPT = """Database: {db_description}
+
+Schema:
+{schema}
+
+Question: {question}
+
+Generate a PostgreSQL SELECT query to answer this question."""
+
+DB_SYNTHESIS_SYSTEM = """You are a team knowledge assistant. Answer the question using the database
+query results provided. If team knowledge context is also provided, incorporate it naturally.
+
+Be concise and direct. Use bullet points for multiple items. Format numbers clearly.
+Distinguish between hard data from the database and softer knowledge from the team.
+Do not mention "the query" or "the database" — just answer naturally as if you know it."""
+
+DB_SYNTHESIS_PROMPT = """Database query results from {db_name}:
+{db_results}
+
+{team_context}
+Question: {question}"""

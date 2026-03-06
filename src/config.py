@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # Embedding model
     embedding_model: str = "voyage-3"
 
+    # External databases
+    external_db_config_path: str = "external_databases.json"
+
     @property
     def sync_database_url(self) -> str:
         return self.database_url.replace("+asyncpg", "").replace(

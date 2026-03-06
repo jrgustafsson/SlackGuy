@@ -1,0 +1,123 @@
+"""Safety validation for generated SQL: block writes, enforce LIMIT, strip comments."""
+
+import re
+
+# Forbidden keywords that indicate write operations or dangerous actions
+FORBIDDEN_PATTERNS = [
+    r"\bINSERT\b",
+    r"\bUPDATE\b",
+    r"\bDELETE\b",
+    r"\bDROP\b",
+    r"\bALTER\b",
+    r"\bTRUNCATE\b",
+    r"\bCREATE\b",
+    r"\bGRANT\b",
+    r"\bREVOKE\b",
+    r"\bEXECUTE\b",
+    r"\bCALL\b",
+    r"\bCOPY\b",
+    r"\bIMPORT\b",
+    r"\bSET\b",
+    r"\bpg_sleep\b",
+    r"\bpg_catalog\b",
+    r"\binformation_schema\b",
+    r"\bpg_",
+    r"\bDBLINK\b",
+    r"\bLO_IMPORT\b",
+    r"\bLO_EXPORT\b",
+]
+
+FORBIDDEN_RE = re.compile("|".join(FORBIDDEN_PATTERNS), re.IGNORECASE)
+
+# Columns that must never appear in queries (sensitive user data)
+SENSITIVE_COLUMN_PATTERNS = [
+    r"\bpassword\b",
+    r"\bpasswd\b",
+    r"\bpassword_hash\b",
+    r"\bpasswordhash\b",
+    r"\bhashed_password\b",
+    r"\bpass_hash\b",
+    r"\bsecret\b",
+    r"\bapi_key\b",
+    r"\bapikey\b",
+    r"\baccess_token\b",
+    r"\brefresh_token\b",
+    r"\bsalt\b",
+    r"\bssn\b",
+    r"\bsocial_security\b",
+    r"\bcredit_card\b",
+    r"\bcard_number\b",
+    r"\bcvv\b",
+    r"\bpin\b",
+    r"\bprivate_key\b",
+]
+
+SENSITIVE_RE = re.compile("|".join(SENSITIVE_COLUMN_PATTERNS), re.IGNORECASE)
+
+LIMIT_RE = re.compile(r"\bLIMIT\s+(\d+)", re.IGNORECASE)
+SELECT_RE = re.compile(r"^\s*SELECT\b", re.IGNORECASE)
+COMMENT_LINE_RE = re.compile(r"--.*$", re.MULTILINE)
+COMMENT_BLOCK_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+SEMICOLON_MULTI_RE = re.compile(r";.+", re.DOTALL)
+
+
+class SqlValidationError(Exception):
+    pass
+
+
+def validate_and_fix(sql: str, max_rows: int = 100) -> str:
+    # Strip comments first (could hide forbidden SQL)
+    sql = COMMENT_LINE_RE.sub("", sql)
+    sql = COMMENT_BLOCK_RE.sub("", sql)
+    sql = sql.strip()
+
+    # Remove trailing semicolons and anything after (no multi-statement)
+    sql = SEMICOLON_MULTI_RE.sub("", sql).strip()
+    sql = sql.rstrip(";").strip()
+
+    if not sql:
+        raise SqlValidationError("Empty SQL query")
+
+    # Must start with SELECT
+    if not SELECT_RE.match(sql):
+        raise SqlValidationError("Only SELECT queries are allowed")
+
+    # Check for forbidden patterns
+    match = FORBIDDEN_RE.search(sql)
+    if match:
+        raise SqlValidationError(f"Forbidden SQL keyword: {match.group()}")
+
+    # Check for sensitive column access
+    sensitive_match = SENSITIVE_RE.search(sql)
+    if sensitive_match:
+        raise SqlValidationError(
+            f"Query references sensitive column: {sensitive_match.group()}"
+        )
+
+    # Check subquery depth (max 3)
+    depth = _max_subquery_depth(sql)
+    if depth > 3:
+        raise SqlValidationError(f"Subquery nesting too deep ({depth} levels, max 3)")
+
+    # Enforce LIMIT
+    limit_match = LIMIT_RE.search(sql)
+    if limit_match:
+        current_limit = int(limit_match.group(1))
+        if current_limit > max_rows:
+            sql = LIMIT_RE.sub(f"LIMIT {max_rows}", sql, count=1)
+    else:
+        sql += f" LIMIT {max_rows}"
+
+    return sql
+
+
+def _max_subquery_depth(sql: str) -> int:
+    max_depth = 0
+    depth = 0
+    for char in sql:
+        if char == "(":
+            depth += 1
+            max_depth = max(max_depth, depth)
+        elif char == ")":
+            depth -= 1
+    return max_depth

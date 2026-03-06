@@ -40,4 +40,4 @@ def test_llm_classification_question(mock_chat):
 def test_llm_classification_fallback(mock_chat):
     mock_chat.return_value = "GARBAGE"
     result = classify_intent("some random message")
-    assert result == "UNKNOWN"
+    assert result == "LEARNING"

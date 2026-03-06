@@ -204,6 +204,20 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
+                    "*:floppy_disk: Query external databases*\n"
+                    "Ask questions about live data — I'll auto-detect which database to query:\n"
+                    f"• `{mention} How many active customers do we have?`\n"
+                    f"• `{mention} What's the fleet status?`\n"
+                    f"• `{mention} query crm: top 10 accounts by revenue`\n"
+                    "Use `query <db>: <question>` to target a specific database.\n"
+                ),
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
                     "*:file_folder: Manage learnings*\n"
                     f"• `{mention} list my learnings`\n"
                     f"• `{mention} list learnings about \"Acme\"`\n"
@@ -276,6 +290,28 @@ def action_points_blocks(
             ],
         })
 
+    return blocks
+
+
+def db_result_blocks(answer: str, db_name: str, row_count: int) -> list[dict]:
+    blocks = [
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": answer,
+            },
+        },
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": f":database: Source: {db_name} | {row_count} row{'s' if row_count != 1 else ''} queried",
+                },
+            ],
+        },
+    ]
     return blocks
 
 

@@ -18,6 +18,7 @@ from src.knowledge.ingestion import ingest_learning, ingest_messages
 from src.knowledge.intent import classify_intent
 from src.knowledge.listening import is_listening, set_listening
 from src.knowledge.retrieval import (
+    answer_db_question,
     answer_question,
     catchup,
     discover_relationships,
@@ -26,6 +27,7 @@ from src.slack import app as slack_app_module
 from src.slack.formatters import (
     action_points_blocks,
     answer_blocks,
+    db_result_blocks,
     error_block,
     help_blocks,
     learning_confirmation,
@@ -180,6 +182,11 @@ def _handle_message(event: dict, say, client, scope: str):
         elif intent == "COMMAND:EXPORT":
             _handle_export(user_id, say, thread_ts)
 
+        elif intent == "COMMAND:QUERY_DB":
+            handled = _try_db_question(text, user_id, channel_id, say, thread_ts)
+            if not handled:
+                say(text="No external databases configured, or database name not found.", thread_ts=thread_ts)
+
         elif intent == "QUESTION":
             _handle_question(text, user_id, channel_id, say, thread_ts)
 
@@ -268,6 +275,11 @@ def _handle_question(text, user_id, channel_id, say, thread_ts):
         _say_blocks(say, answer_blocks(answer), thread_ts, answer)
         return
 
+    # Try external database routing
+    db_result = _try_db_question(text, user_id, channel_id, say, thread_ts)
+    if db_result:
+        return
+
     with_sources = "with sources" in text.lower()
     cleaned = text.lower().replace("with sources", "").strip()
 
@@ -281,6 +293,89 @@ def _handle_question(text, user_id, channel_id, say, thread_ts):
         )
     )
     _say_blocks(say, answer_blocks(answer), thread_ts, answer)
+
+
+def _try_db_question(text, user_id, channel_id, say, thread_ts) -> bool:
+    """Try to answer from external databases. Returns True if handled."""
+    from src.main import get_ext_db_configs
+    from src.external_db.router import route_question
+    from src.external_db.schema import get_schema
+    from src.external_db.sql_generator import generate_sql, generate_sql_retry
+    from src.external_db.sql_validator import SqlValidationError, validate_and_fix
+    from src.external_db.executor import execute_query
+
+    configs = get_ext_db_configs()
+    if not configs:
+        return False
+
+    matched, cleaned_question = route_question(text, configs)
+    if not matched:
+        return False
+
+    # Use the top-scoring database
+    config = matched[0]
+    say(text=f":floppy_disk: Querying {config.display_name}...", thread_ts=thread_ts)
+
+    try:
+        schema_ddl = _run_async(get_schema(config))
+    except Exception:
+        logger.exception("Schema discovery failed for %s", config.name)
+        _say_blocks(say, error_block(f"Could not connect to {config.display_name}. External database may be unavailable."), thread_ts)
+        return True
+
+    if not schema_ddl:
+        _say_blocks(say, error_block(f"Could not connect to {config.display_name}. External database may be unavailable."), thread_ts)
+        return True
+
+    # Generate SQL
+    sql = _run_async(generate_sql(cleaned_question, schema_ddl, config.description))
+    if not sql:
+        _say_blocks(say, error_block("Couldn't find relevant data for that question. Try rephrasing?"), thread_ts)
+        return True
+
+    # Validate
+    try:
+        sql = validate_and_fix(sql, max_rows=config.max_rows)
+    except SqlValidationError as e:
+        logger.warning("SQL validation blocked query for %s: %s", config.name, e)
+        _say_blocks(say, error_block("Generated an unsafe query and blocked it. Try rephrasing."), thread_ts)
+        return True
+
+    # Execute
+    result = _run_async(execute_query(sql, config))
+
+    # Retry once on SQL error
+    if result.error and "timed out" not in result.error:
+        retry_sql = _run_async(
+            generate_sql_retry(cleaned_question, schema_ddl, config.description, sql, result.error)
+        )
+        if retry_sql:
+            try:
+                retry_sql = validate_and_fix(retry_sql, max_rows=config.max_rows)
+                result = _run_async(execute_query(retry_sql, config))
+            except SqlValidationError:
+                pass
+
+    if result.error:
+        if "timed out" in result.error:
+            _say_blocks(say, error_block(f"Query timed out ({config.query_timeout_seconds}s). Try a more specific question."), thread_ts)
+        else:
+            _say_blocks(say, error_block(f"Database query failed: {result.error}"), thread_ts)
+        return True
+
+    # Synthesize answer
+    db_results_text = result.format_for_llm()
+    answer = _run_async(
+        answer_db_question(
+            question=cleaned_question,
+            db_name=config.display_name,
+            db_results_text=db_results_text,
+            user_id=user_id,
+            channel_id=channel_id,
+        )
+    )
+    _say_blocks(say, db_result_blocks(answer, config.display_name, result.row_count), thread_ts, answer)
+    return True
 
 
 def _handle_list(text, user_id, channel_id, say, thread_ts):

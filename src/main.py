@@ -5,6 +5,8 @@ from logging.handlers import RotatingFileHandler
 from src.async_loop import get_loop, run_async, shutdown_loop
 from src.config import settings
 from src.db.database import init_db
+from src.external_db.config import load_configs as load_ext_db_configs
+from src.external_db.connections import close_engines, init_engines
 from src.graph.client import init_graphiti, close_graphiti
 from src.scheduler.jobs import start_scheduler
 from src.slack.app import create_slack_app
@@ -26,11 +28,27 @@ logging.getLogger().addHandler(_file_handler)
 logger = logging.getLogger(__name__)
 
 
+_ext_db_configs: list = []
+
+
+def get_ext_db_configs() -> list:
+    return _ext_db_configs
+
+
 async def _async_init():
+    global _ext_db_configs
     logger.info("Initializing database...")
     await init_db()
     logger.info("Initializing Graphiti knowledge graph...")
     await init_graphiti()
+
+    # Initialize external database connections (silently disabled if config missing)
+    _ext_db_configs = load_ext_db_configs(settings.external_db_config_path)
+    if _ext_db_configs:
+        logger.info("Initializing %d external database connection(s)...", len(_ext_db_configs))
+        await init_engines(_ext_db_configs)
+    else:
+        logger.info("No external databases configured.")
 
 
 async def _reload_reminders():
@@ -61,6 +79,7 @@ def main():
         logger.info("Shutting down...")
     finally:
         scheduler.shutdown(wait=False)
+        run_async(close_engines())
         run_async(close_graphiti())
         shutdown_loop()
         logger.info("Shutdown complete.")
