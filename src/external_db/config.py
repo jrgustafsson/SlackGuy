@@ -28,7 +28,7 @@ class ExternalDbConfig:
 
 def load_configs(config_path: str) -> list[ExternalDbConfig]:
     path = Path(config_path)
-    if not path.exists():
+    if not path.exists() or not path.is_file():
         logger.info("External DB config not found at %s — feature disabled", config_path)
         return []
 

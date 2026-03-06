@@ -47,6 +47,7 @@ services:
         condition: service_healthy
     volumes:
       - ./logs/bot:/app/logs
+      - ./${EXTERNAL_DB_CONFIG:-external_databases.json}:/app/external_databases.json:ro
     environment:
       # External API keys (from .env)
       SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN}
@@ -62,6 +63,9 @@ services:
       DIGEST_CHANNEL_ID: ${DIGEST_CHANNEL_ID:-}
       DIGEST_CRON_DAY: ${DIGEST_CRON_DAY:-mon}
       DIGEST_CRON_HOUR: ${DIGEST_CRON_HOUR:-9}
+      # External database config (bind-mounted from host)
+      # Set EXTERNAL_DB_CONFIG in .env to use a per-instance file
+      EXTERNAL_DB_CONFIG_PATH: /app/external_databases.json
 
   web:
     build: .
