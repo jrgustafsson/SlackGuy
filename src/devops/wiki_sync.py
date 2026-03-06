@@ -1,6 +1,7 @@
 """Periodic sync of Azure DevOps wiki pages into the knowledge graph."""
 
 import asyncio
+import hashlib
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -143,8 +144,9 @@ async def _sync_wiki_page(
     if len(content.strip()) < _MIN_TEXT_LENGTH:
         return 0
 
-    # If already synced with same content length, skip (wiki API doesn't expose modified date easily)
-    if existing and existing.title == f"{len(content)}":
+    # Compare content hash to detect changes (title field stores the hash)
+    content_hash = hashlib.sha256(content.encode()).hexdigest()[:16]
+    if existing and existing.title == content_hash:
         return 0
 
     # Soft-delete old learning if re-syncing
@@ -215,7 +217,7 @@ async def _sync_wiki_page(
             )
             doc = result.scalar_one()
             doc.learning_id = learning.id
-            doc.title = f"{len(content)}"
+            doc.title = content_hash
             doc.last_synced = datetime.now(timezone.utc)
         else:
             doc = ConnectorDocument(
@@ -223,7 +225,7 @@ async def _sync_wiki_page(
                 connector_name=connector_name,
                 external_id=external_id,
                 external_url=web_url,
-                title=f"{len(content)}",
+                title=content_hash,
                 last_synced=datetime.now(timezone.utc),
                 learning_id=learning.id,
             )
