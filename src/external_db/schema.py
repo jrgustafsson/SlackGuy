@@ -113,7 +113,8 @@ def _format_ddl(
         col_lines = []
         for col in cols:
             col_schema, col_table, col_name, data_type, nullable = col
-            col_def = f"  {col_name} {data_type}"
+            quoted_name = f'"{col_name}"' if col_name != col_name.lower() else col_name
+            col_def = f"  {quoted_name} {data_type}"
             if nullable == "NO":
                 col_def += " NOT NULL"
 
