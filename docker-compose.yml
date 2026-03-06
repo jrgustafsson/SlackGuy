@@ -45,6 +45,7 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+    env_file: .env
     volumes:
       - ./logs/bot:/app/logs
     environment:
@@ -65,9 +66,7 @@ services:
       # External database config — file is copied into image by COPY . .
       # Set EXTERNAL_DB_CONFIG in .env to use a per-instance file (e.g. external_databases.zyax.json)
       EXTERNAL_DB_CONFIG_PATH: /app/${EXTERNAL_DB_CONFIG:-external_databases.json}
-      # External database connection URLs — add one line per configured database.
-      # Uses ${VAR:-} so missing vars default to empty (feature disabled gracefully).
-      EXT_DB_ZYAX_URL: ${EXT_DB_ZYAX_URL:-}
+
 
   web:
     build: .
