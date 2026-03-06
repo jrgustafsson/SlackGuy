@@ -413,10 +413,25 @@ The client secret is still set via env var: `CONNECTOR_TEAMSP_CLIENT_SECRET=your
 
 > **Note:** If both env vars and JSON define a connector with the same name, the env var version takes priority.
 
-**Key fields:**
-- **`SITE_IDS`** — which SharePoint sites to crawl (uses each site's default document library)
-- **`FOLDER_PATHS`** — limit to specific folders (empty = entire library)
-- **`SYNC_INTERVAL_HOURS`** — how often to re-sync (checks for new/modified files)
+**How the config maps to SharePoint's structure:**
+
+```
+SharePoint Site (SITE_IDS)
+ ├── Document Library "Documents"       ← auto-discovered
+ │    ├── General/                      ← matched by FOLDER_PATHS
+ │    ├── Knowledge Base/               ← matched by FOLDER_PATHS
+ │    └── Archive/                      ← skipped (not in FOLDER_PATHS)
+ ├── Document Library "Project Files"   ← auto-discovered
+ │    ├── General/                      ← matched
+ │    └── Specs/                        ← skipped
+ └── Document Library "Shared Docs"     ← auto-discovered
+      └── ...
+```
+
+- **`SITE_IDS`** — which SharePoint sites to crawl. All document libraries within each site are discovered automatically.
+- **`DRIVE_IDS`** — (optional) restrict to specific document libraries by ID. If omitted, all libraries in the site are crawled.
+- **`FOLDER_PATHS`** — limit to specific top-level folders within each library (e.g., `General,Knowledge Base`). If omitted, the entire library is crawled. The filter applies across all libraries.
+- **`SYNC_INTERVAL_HOURS`** — how often to re-sync (only new/modified files are re-ingested)
 - **`SCOPE`** — `"global"` makes documents visible to everyone
 
 #### 6. Restart the bot

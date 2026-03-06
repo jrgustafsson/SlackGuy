@@ -79,11 +79,16 @@ class SharePointConnector(BaseConnector):
 
         drive_ids = list(self.config.drive_ids)
 
-        # If site_ids given but no drive_ids, discover the default drive for each site
+        # If site_ids given but no drive_ids, discover ALL document libraries per site
         if self.config.site_ids and not drive_ids:
             for site_id in self.config.site_ids:
-                data = await self._get_json(f"{GRAPH_BASE}/sites/{site_id}/drive")
-                drive_ids.append(data["id"])
+                data = await self._get_json(f"{GRAPH_BASE}/sites/{site_id}/drives")
+                for drive in data.get("value", []):
+                    drive_ids.append(drive["id"])
+                    logger.info(
+                        "Discovered document library: '%s' (id=%s) in site %s",
+                        drive.get("name", "?"), drive["id"], site_id,
+                    )
 
         for drive_id in drive_ids:
             folder_paths = self.config.folder_paths or [""]
@@ -145,8 +150,9 @@ class SharePointConnector(BaseConnector):
             return self.config.drive_ids
         drive_ids = []
         for site_id in self.config.site_ids:
-            data = await self._get_json(f"{GRAPH_BASE}/sites/{site_id}/drive")
-            drive_ids.append(data["id"])
+            data = await self._get_json(f"{GRAPH_BASE}/sites/{site_id}/drives")
+            for drive in data.get("value", []):
+                drive_ids.append(drive["id"])
         return drive_ids
 
     async def close(self) -> None:
