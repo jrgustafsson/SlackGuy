@@ -16,11 +16,13 @@ from src.knowledge.ingestion import _split_into_chunks, _scope_to_group_id
 
 logger = logging.getLogger(__name__)
 
-# Delay between episode ingestions (chunks within a document)
-_INTER_EPISODE_DELAY = 3.0
+# Delay between episode ingestions (chunks within a document).
+# Each episode triggers multiple LLM calls inside Graphiti (entity extraction,
+# edge dedup, summaries), so this needs to be generous.
+_INTER_EPISODE_DELAY = 10.0
 
 # Delay between documents to avoid sustained API pressure
-_INTER_DOCUMENT_DELAY = 5.0
+_INTER_DOCUMENT_DELAY = 15.0
 
 # Exponential backoff for rate limits: BASE * 2^consecutive_hits
 # Sequence: 10, 20, 40, 80, 160, 320 (capped)

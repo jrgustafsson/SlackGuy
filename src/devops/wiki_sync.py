@@ -15,8 +15,8 @@ from src.knowledge.ingestion import _split_into_chunks
 
 logger = logging.getLogger(__name__)
 
-_INTER_EPISODE_DELAY = 3.0
-_INTER_PAGE_DELAY = 5.0
+_INTER_EPISODE_DELAY = 10.0
+_INTER_PAGE_DELAY = 15.0
 _BACKOFF_BASE = 10.0
 _BACKOFF_MAX = 320.0
 _CHUNK_THRESHOLD = 1500
