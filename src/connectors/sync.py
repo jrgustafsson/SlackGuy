@@ -22,8 +22,10 @@ _INTER_EPISODE_DELAY = 3.0
 # Delay between documents to avoid sustained API pressure
 _INTER_DOCUMENT_DELAY = 5.0
 
-# Extra cooldown after a rate-limit was hit during the previous document
-_RATE_LIMIT_COOLDOWN = 30.0
+# Exponential backoff for rate limits: BASE * 2^consecutive_hits
+# Sequence: 10, 20, 40, 80, 160, 320 (capped)
+_BACKOFF_BASE = 10.0
+_BACKOFF_MAX = 320.0
 
 # Minimum text length to be worth ingesting
 _MIN_TEXT_LENGTH = 50
@@ -176,7 +178,7 @@ async def sync_connector(config: ConnectorConfig) -> int:
     synced_count = 0
     skipped_count = 0
     error_count = 0
-    hit_rate_limit = False
+    consecutive_rate_limits = 0
 
     total = len(documents)
     logger.info("Connector '%s': %d documents to process", config.name, total)
@@ -189,15 +191,18 @@ async def sync_connector(config: ConnectorConfig) -> int:
                 skipped_count += 1
                 continue
 
-            # Throttle between documents
-            if synced_count > 0:
-                if hit_rate_limit:
-                    logger.info(
-                        "Cooling down %.0fs after rate limit before next document...",
-                        _RATE_LIMIT_COOLDOWN,
+            # Throttle between documents — exponential if we've been rate-limited
+            if synced_count > 0 or consecutive_rate_limits > 0:
+                if consecutive_rate_limits > 0:
+                    delay = min(
+                        _BACKOFF_BASE * (2 ** (consecutive_rate_limits - 1)),
+                        _BACKOFF_MAX,
                     )
-                    await asyncio.sleep(_RATE_LIMIT_COOLDOWN)
-                    hit_rate_limit = False
+                    logger.info(
+                        "Exponential backoff: %.0fs (consecutive rate limits: %d)",
+                        delay, consecutive_rate_limits,
+                    )
+                    await asyncio.sleep(delay)
                 else:
                     await asyncio.sleep(_INTER_DOCUMENT_DELAY)
 
@@ -228,6 +233,7 @@ async def sync_connector(config: ConnectorConfig) -> int:
             # Track sync state
             await _upsert_connector_doc(config.name, doc, learning.id)
             synced_count += 1
+            consecutive_rate_limits = 0  # Reset on success
 
             # Progress logging
             if synced_count % 10 == 0 or synced_count == 1:
@@ -240,10 +246,10 @@ async def sync_connector(config: ConnectorConfig) -> int:
             error_count += 1
             is_rate_limit = "rate" in str(e).lower() or "429" in str(e)
             if is_rate_limit:
-                hit_rate_limit = True
+                consecutive_rate_limits += 1
                 logger.warning(
-                    "Rate limited on document '%s' — will cool down before next document",
-                    doc.title,
+                    "Rate limited on document '%s' (consecutive: %d)",
+                    doc.title, consecutive_rate_limits,
                 )
             else:
                 logger.exception("Failed to sync document '%s'", doc.title)

@@ -16,7 +16,8 @@ logger = logging.getLogger(__name__)
 
 _INTER_EPISODE_DELAY = 3.0
 _INTER_PAGE_DELAY = 5.0
-_RATE_LIMIT_COOLDOWN = 30.0
+_BACKOFF_BASE = 10.0
+_BACKOFF_MAX = 320.0
 _CHUNK_THRESHOLD = 1500
 _MIN_TEXT_LENGTH = 50
 
@@ -26,7 +27,7 @@ async def sync_wiki(config: DevOpsConfig, client: DevOpsClient) -> int:
     synced = 0
     skipped = 0
     error_count = 0
-    hit_rate_limit = False
+    consecutive_rate_limits = 0
 
     for project in config.projects:
         try:
@@ -52,15 +53,18 @@ async def sync_wiki(config: DevOpsConfig, client: DevOpsClient) -> int:
 
             for idx, page in enumerate(pages, 1):
                 try:
-                    # Throttle between pages
-                    if synced > 0:
-                        if hit_rate_limit:
-                            logger.info(
-                                "Cooling down %.0fs after rate limit...",
-                                _RATE_LIMIT_COOLDOWN,
+                    # Throttle between pages — exponential if we've been rate-limited
+                    if synced > 0 or consecutive_rate_limits > 0:
+                        if consecutive_rate_limits > 0:
+                            delay = min(
+                                _BACKOFF_BASE * (2 ** (consecutive_rate_limits - 1)),
+                                _BACKOFF_MAX,
                             )
-                            await asyncio.sleep(_RATE_LIMIT_COOLDOWN)
-                            hit_rate_limit = False
+                            logger.info(
+                                "Exponential backoff: %.0fs (consecutive rate limits: %d)",
+                                delay, consecutive_rate_limits,
+                            )
+                            await asyncio.sleep(delay)
                         else:
                             await asyncio.sleep(_INTER_PAGE_DELAY)
 
@@ -69,6 +73,7 @@ async def sync_wiki(config: DevOpsConfig, client: DevOpsClient) -> int:
                     )
                     if count:
                         synced += count
+                        consecutive_rate_limits = 0  # Reset on success
                     else:
                         skipped += 1
 
@@ -82,10 +87,10 @@ async def sync_wiki(config: DevOpsConfig, client: DevOpsClient) -> int:
                     error_count += 1
                     is_rate_limit = "rate" in str(e).lower() or "429" in str(e)
                     if is_rate_limit:
-                        hit_rate_limit = True
+                        consecutive_rate_limits += 1
                         logger.warning(
-                            "Rate limited on wiki page '%s' — will cool down",
-                            page.get("path"),
+                            "Rate limited on wiki page '%s' (consecutive: %d)",
+                            page.get("path"), consecutive_rate_limits,
                         )
                     else:
                         logger.exception(
