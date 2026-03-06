@@ -335,6 +335,28 @@ The site ID looks like: `contoso.sharepoint.com,guid1,guid2`
 
 #### 5. Configure the connector
 
+You can configure connectors entirely via environment variables (recommended for multi-environment setups) or via a JSON file.
+
+**Option A: Environment variables (recommended)**
+
+Add these to your `.env` file. The `_TYPE` variable triggers auto-discovery:
+
+```dotenv
+CONNECTOR_TEAMSP_TYPE=sharepoint
+CONNECTOR_TEAMSP_TENANT_ID=your-tenant-id-from-step-1
+CONNECTOR_TEAMSP_CLIENT_ID=your-client-id-from-step-1
+CONNECTOR_TEAMSP_CLIENT_SECRET=your-secret-from-step-2
+CONNECTOR_TEAMSP_SITE_IDS=your-site-id-from-step-4
+CONNECTOR_TEAMSP_FOLDER_PATHS=General,Knowledge Base
+CONNECTOR_TEAMSP_DISPLAY_NAME=Team SharePoint
+CONNECTOR_TEAMSP_SYNC_INTERVAL_HOURS=6
+CONNECTOR_TEAMSP_SCOPE=global
+```
+
+The name (`TEAMSP` above) can be anything — it becomes the connector's internal identifier. Use comma-separated values for lists (`SITE_IDS`, `FOLDER_PATHS`, `FILE_EXTENSIONS`).
+
+**Option B: JSON file**
+
 ```bash
 cp connectors.json.example connectors.json
 ```
@@ -345,14 +367,13 @@ Edit `connectors.json`:
 {
   "connectors": [
     {
-      "name": "team_sharepoint",
+      "name": "teamsp",
       "type": "sharepoint",
       "display_name": "Team SharePoint",
       "tenant_id": "your-tenant-id-from-step-1",
       "client_id": "your-client-id-from-step-1",
       "site_ids": ["your-site-id-from-step-4"],
       "folder_paths": ["General", "Knowledge Base"],
-      "file_extensions": [".docx", ".pdf", ".txt", ".md", ".xlsx", ".pptx"],
       "sync_interval_hours": 6,
       "scope": "global"
     }
@@ -360,21 +381,17 @@ Edit `connectors.json`:
 }
 ```
 
-Key fields:
-- **`site_ids`** — which SharePoint sites to crawl (leave `drive_ids` empty to use each site's default document library)
-- **`folder_paths`** — limit to specific folders (empty = entire library). These are top-level folder names within the document library.
-- **`sync_interval_hours`** — how often to re-sync (checks for new/modified files)
-- **`scope`** — `"global"` makes documents visible to everyone; `"channel"` would scope to a specific channel
+The client secret is still set via env var: `CONNECTOR_TEAMSP_CLIENT_SECRET=your-secret`.
 
-#### 6. Set the client secret in `.env`
+> **Note:** If both env vars and JSON define a connector with the same name, the env var version takes priority.
 
-```dotenv
-CONNECTOR_TEAM_SHAREPOINT_CLIENT_SECRET=your-secret-from-step-2
-```
+**Key fields:**
+- **`SITE_IDS`** — which SharePoint sites to crawl (uses each site's default document library)
+- **`FOLDER_PATHS`** — limit to specific folders (empty = entire library)
+- **`SYNC_INTERVAL_HOURS`** — how often to re-sync (checks for new/modified files)
+- **`SCOPE`** — `"global"` makes documents visible to everyone
 
-The env var name follows the pattern `CONNECTOR_<NAME>_CLIENT_SECRET` where `<NAME>` is the uppercase connector name from `connectors.json`.
-
-#### 7. Restart the bot
+#### 6. Restart the bot
 
 ```bash
 docker compose restart bot
@@ -549,8 +566,14 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `SQL_MODEL` | No | `claude-haiku-4-5-20251001` | Model for SQL generation |
 | `EXTERNAL_DB_CONFIG_PATH` | No | `external_databases.json` | Path to external DB config file |
 | `EXT_DB_<NAME>_URL` | No | - | Connection URL for each external database (use read-only users) |
-| `CONNECTOR_CONFIG_PATH` | No | `connectors.json` | Path to document connector config file |
-| `CONNECTOR_<NAME>_CLIENT_SECRET` | No | - | Client secret for each connector (e.g. SharePoint Azure AD app) |
+| `CONNECTOR_CONFIG_PATH` | No | `connectors.json` | Path to JSON connector config (alternative to env vars) |
+| `CONNECTOR_<NAME>_TYPE` | No | - | Connector type (e.g. `sharepoint`) — triggers auto-discovery |
+| `CONNECTOR_<NAME>_TENANT_ID` | No | - | Azure AD tenant ID (SharePoint) |
+| `CONNECTOR_<NAME>_CLIENT_ID` | No | - | Azure AD app client ID (SharePoint) |
+| `CONNECTOR_<NAME>_CLIENT_SECRET` | No | - | Azure AD app client secret (SharePoint) |
+| `CONNECTOR_<NAME>_SITE_IDS` | No | - | Comma-separated SharePoint site IDs |
+| `CONNECTOR_<NAME>_FOLDER_PATHS` | No | - | Comma-separated folder paths to crawl |
+| `CONNECTOR_<NAME>_SYNC_INTERVAL_HOURS` | No | `6` | Hours between sync runs |
 
 All internal service wiring (database URIs, hostnames) is hardcoded in `docker-compose.yml` — you never need to set them. The port variables above only control which **host** ports are mapped.
 
