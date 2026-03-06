@@ -91,6 +91,7 @@ Rules:
 - Keep queries simple and efficient — avoid unnecessary nesting.
 - Always include a reasonable LIMIT (max 100 rows) unless doing aggregation.
 - For Unix epoch timestamps (bigint), use to_timestamp(column) to convert to datetime.
+- IMPORTANT: For camelCase column names (e.g. organizationId, trackerId, isActivated), you MUST double-quote them in SQL: "organizationId", "trackerId". PostgreSQL lowercases unquoted identifiers.
 - Return ONLY the SQL query, no explanation. Wrap it in ```sql ... ``` markers."""
 
 SQL_GENERATION_PROMPT = """Database: {db_description}
