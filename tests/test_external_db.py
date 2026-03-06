@@ -97,10 +97,16 @@ class TestSqlValidator:
         sql = validate_and_fix("SELECT * FROM (SELECT * FROM (SELECT 1) a) b")
         assert "SELECT" in sql
 
+    def test_subquery_depth_4_ok(self):
+        sql = validate_and_fix(
+            "SELECT * FROM (SELECT * FROM (SELECT * FROM (SELECT * FROM (SELECT 1) d) a) b) c"
+        )
+        assert "SELECT" in sql
+
     def test_subquery_depth_exceeded(self):
         with pytest.raises(SqlValidationError, match="nesting too deep"):
             validate_and_fix(
-                "SELECT * FROM (SELECT * FROM (SELECT * FROM (SELECT * FROM (SELECT 1) d) a) b) c"
+                "SELECT * FROM (SELECT * FROM (SELECT * FROM (SELECT * FROM (SELECT * FROM (SELECT 1) e) d) a) b) c"
             )
 
     def test_comment_hiding_attack(self):

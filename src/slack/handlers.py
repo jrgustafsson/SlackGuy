@@ -345,14 +345,14 @@ def _try_db_question(text, user_id, channel_id, say, thread_ts) -> bool:
         _say_blocks(say, error_block("Couldn't find relevant data for that question. Try rephrasing?"), thread_ts)
         return True
 
-    logger.info("External DB: generated SQL: %s", sql[:200])
+    logger.info("External DB: generated SQL:\n%s", sql)
 
     # Validate
     try:
         sql = validate_and_fix(sql, max_rows=config.max_rows, exclude_tables=config.exclude_tables)
-        logger.info("External DB: validated SQL: %s", sql[:200])
+        logger.info("External DB: validated SQL:\n%s", sql)
     except SqlValidationError as e:
-        logger.warning("External DB: validation blocked query for %s: %s", config.name, e)
+        logger.warning("External DB: validation blocked query for %s: %s\nSQL was:\n%s", config.name, e, sql)
         _say_blocks(say, error_block("Generated an unsafe query and blocked it. Try rephrasing."), thread_ts)
         return True
 

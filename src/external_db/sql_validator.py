@@ -100,10 +100,10 @@ def validate_and_fix(sql: str, max_rows: int = 100, exclude_tables: list[str] | 
             if re.search(rf"\b{re.escape(table)}\b", sql, re.IGNORECASE):
                 raise SqlValidationError(f"Query references excluded table: {table}")
 
-    # Check subquery depth (max 3)
+    # Check subquery depth (max 4)
     depth = _max_subquery_depth(sql)
-    if depth > 3:
-        raise SqlValidationError(f"Subquery nesting too deep ({depth} levels, max 3)")
+    if depth > 4:
+        raise SqlValidationError(f"Subquery nesting too deep ({depth} levels, max 4)")
 
     # Enforce LIMIT
     limit_match = LIMIT_RE.search(sql)

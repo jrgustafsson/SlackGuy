@@ -86,10 +86,11 @@ generate a single PostgreSQL SELECT query that answers the question.
 Rules:
 - ONLY generate SELECT queries. Never INSERT, UPDATE, DELETE, DROP, or any other write operation.
 - Use the provided schema to determine correct table and column names.
-- Use JOINs when data spans multiple tables.
+- Prefer JOINs over subqueries. Use flat queries with JOINs instead of nested subqueries.
 - Use appropriate aggregations (COUNT, SUM, AVG, etc.) when the question asks for summaries.
-- Keep queries simple and efficient.
+- Keep queries simple and efficient — avoid unnecessary nesting.
 - Always include a reasonable LIMIT (max 100 rows) unless doing aggregation.
+- For Unix epoch timestamps (bigint), use to_timestamp(column) to convert to datetime.
 - Return ONLY the SQL query, no explanation. Wrap it in ```sql ... ``` markers."""
 
 SQL_GENERATION_PROMPT = """Database: {db_description}
