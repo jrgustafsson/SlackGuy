@@ -306,55 +306,77 @@ def _try_db_question(text, user_id, channel_id, say, thread_ts) -> bool:
 
     configs = get_ext_db_configs()
     if not configs:
+        logger.info("External DB: no configs loaded — skipping DB query")
         return False
+
+    logger.info(
+        "External DB: %d config(s) available: %s",
+        len(configs), [c.name for c in configs],
+    )
 
     matched, cleaned_question = route_question(text, configs)
     if not matched:
+        logger.info("External DB: no keyword match — falling through to knowledge base")
         return False
 
     # Use the top-scoring database
     config = matched[0]
+    logger.info("External DB: routed to '%s' (%s)", config.name, config.display_name)
     say(text=f":floppy_disk: Querying {config.display_name}...", thread_ts=thread_ts)
 
     try:
         schema_ddl = _run_async(get_schema(config))
     except Exception:
-        logger.exception("Schema discovery failed for %s", config.name)
+        logger.exception("External DB: schema discovery failed for %s", config.name)
         _say_blocks(say, error_block(f"Could not connect to {config.display_name}. External database may be unavailable."), thread_ts)
         return True
 
     if not schema_ddl:
+        logger.warning("External DB: empty schema for %s — cannot generate SQL", config.name)
         _say_blocks(say, error_block(f"Could not connect to {config.display_name}. External database may be unavailable."), thread_ts)
         return True
+
+    logger.info("External DB: schema loaded for %s (%d chars)", config.name, len(schema_ddl))
 
     # Generate SQL
     sql = _run_async(generate_sql(cleaned_question, schema_ddl, config.description))
     if not sql:
+        logger.warning("External DB: LLM failed to generate SQL for '%s'", cleaned_question[:100])
         _say_blocks(say, error_block("Couldn't find relevant data for that question. Try rephrasing?"), thread_ts)
         return True
+
+    logger.info("External DB: generated SQL: %s", sql[:200])
 
     # Validate
     try:
         sql = validate_and_fix(sql, max_rows=config.max_rows, exclude_tables=config.exclude_tables)
+        logger.info("External DB: validated SQL: %s", sql[:200])
     except SqlValidationError as e:
-        logger.warning("SQL validation blocked query for %s: %s", config.name, e)
+        logger.warning("External DB: validation blocked query for %s: %s", config.name, e)
         _say_blocks(say, error_block("Generated an unsafe query and blocked it. Try rephrasing."), thread_ts)
         return True
 
     # Execute
     result = _run_async(execute_query(sql, config))
+    logger.info(
+        "External DB: query result — rows=%d, error=%s",
+        result.row_count, result.error,
+    )
 
     # Retry once on SQL error
     if result.error and "timed out" not in result.error:
+        logger.info("External DB: retrying with error feedback: %s", result.error[:200])
         retry_sql = _run_async(
             generate_sql_retry(cleaned_question, schema_ddl, config.description, sql, result.error)
         )
         if retry_sql:
+            logger.info("External DB: retry SQL: %s", retry_sql[:200])
             try:
                 retry_sql = validate_and_fix(retry_sql, max_rows=config.max_rows, exclude_tables=config.exclude_tables)
                 result = _run_async(execute_query(retry_sql, config))
-            except SqlValidationError:
-                pass
+                logger.info("External DB: retry result — rows=%d, error=%s", result.row_count, result.error)
+            except SqlValidationError as e:
+                logger.warning("External DB: retry validation blocked: %s", e)
 
     if result.error:
         if "timed out" in result.error:
@@ -365,6 +387,7 @@ def _try_db_question(text, user_id, channel_id, say, thread_ts) -> bool:
 
     # Synthesize answer
     db_results_text = result.format_for_llm()
+    logger.info("External DB: synthesizing answer from %d rows", result.row_count)
     answer = _run_async(
         answer_db_question(
             question=cleaned_question,

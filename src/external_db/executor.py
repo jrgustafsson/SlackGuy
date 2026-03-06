@@ -50,11 +50,13 @@ async def execute_query(
 ) -> QueryResult:
     engine = get_engine(config.name)
     if not engine:
+        logger.warning("No engine found for DB '%s' — was it initialized?", config.name)
         return QueryResult(error=f"No connection for database '{config.name}'")
 
     timeout = config.query_timeout_seconds + 5  # asyncio timeout slightly longer than DB timeout
 
     try:
+        logger.info("Executing SQL on '%s' (timeout=%ds): %s", config.name, timeout, sql[:200])
         async with asyncio.timeout(timeout):
             async with engine.connect() as conn:
                 result = await conn.execute(text(sql))
@@ -62,6 +64,10 @@ async def execute_query(
                 rows = [list(row) for row in result.fetchall()]
 
                 truncated = len(rows) >= config.max_rows
+                logger.info(
+                    "Query on '%s' returned %d rows (truncated=%s)",
+                    config.name, len(rows), truncated,
+                )
                 return QueryResult(
                     columns=columns,
                     rows=rows,

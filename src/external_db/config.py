@@ -56,11 +56,15 @@ def load_configs(config_path: str) -> list[ExternalDbConfig]:
         )
         if cfg.connection_url:
             configs.append(cfg)
-            logger.info("Loaded external DB config: %s", cfg.name)
+            logger.info(
+                "Loaded external DB: %s (keywords=%s, env=%s_URL)",
+                cfg.name, cfg.routing_keywords, cfg.env_prefix,
+            )
         else:
             logger.warning(
                 "External DB '%s' skipped — env var %s_URL not set",
                 cfg.name, cfg.env_prefix,
             )
 
+    logger.info("External DB config summary: %d loaded from %s", len(configs), config_path)
     return configs
