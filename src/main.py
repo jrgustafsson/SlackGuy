@@ -5,6 +5,7 @@ from logging.handlers import RotatingFileHandler
 from src.async_loop import get_loop, run_async, shutdown_loop
 from src.config import settings
 from src.db.database import init_db
+from src.external_db import set_configs as set_ext_db_configs
 from src.external_db.config import load_configs as load_ext_db_configs
 from src.external_db.connections import close_engines, init_engines
 from src.graph.client import init_graphiti, close_graphiti
@@ -28,15 +29,7 @@ logging.getLogger().addHandler(_file_handler)
 logger = logging.getLogger(__name__)
 
 
-_ext_db_configs: list = []
-
-
-def get_ext_db_configs() -> list:
-    return _ext_db_configs
-
-
 async def _async_init():
-    global _ext_db_configs
     logger.info("Initializing database...")
     await init_db()
     logger.info("Initializing Graphiti knowledge graph...")
@@ -44,10 +37,11 @@ async def _async_init():
 
     # Initialize external database connections (silently disabled if config missing)
     logger.info("External DB config path: %s", settings.external_db_config_path)
-    _ext_db_configs = load_ext_db_configs(settings.external_db_config_path)
-    if _ext_db_configs:
-        logger.info("Initializing %d external database connection(s)...", len(_ext_db_configs))
-        await init_engines(_ext_db_configs)
+    configs = load_ext_db_configs(settings.external_db_config_path)
+    set_ext_db_configs(configs)
+    if configs:
+        logger.info("Initializing %d external database connection(s)...", len(configs))
+        await init_engines(configs)
     else:
         logger.info("No external databases configured — check config path and EXT_DB_*_URL env vars")
 

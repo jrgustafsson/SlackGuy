@@ -297,7 +297,7 @@ def _handle_question(text, user_id, channel_id, say, thread_ts):
 
 def _try_db_question(text, user_id, channel_id, say, thread_ts) -> bool:
     """Try to answer from external databases. Returns True if handled."""
-    from src.main import get_ext_db_configs
+    from src.external_db import get_configs as get_ext_db_configs
     from src.external_db.router import route_question
     from src.external_db.schema import get_schema
     from src.external_db.sql_generator import generate_sql, generate_sql_retry
