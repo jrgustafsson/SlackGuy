@@ -10,8 +10,8 @@ logger = logging.getLogger(__name__)
 _client: anthropic.Anthropic | None = None
 _async_client: anthropic.AsyncAnthropic | None = None
 
-MAX_RETRIES = 3
-RETRY_DELAYS = [1, 2, 4]  # seconds
+MAX_RETRIES = 6
+RETRY_DELAYS = [4, 8, 16, 32, 64, 120]  # seconds
 
 
 def get_client() -> anthropic.Anthropic:

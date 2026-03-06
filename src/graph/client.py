@@ -18,8 +18,8 @@ logger = logging.getLogger(__name__)
 _episode_semaphore = asyncio.Semaphore(1)
 
 # Retry settings for rate-limited add_episode calls
-_MAX_RETRIES = 4
-_BASE_DELAY = 2.0  # seconds, doubles each retry
+_MAX_RETRIES = 7
+_BASE_DELAY = 5.0  # seconds, doubles each retry (5, 10, 20, 40, 80, 160, 320)
 
 
 class TextOverlapCrossEncoder(CrossEncoderClient):

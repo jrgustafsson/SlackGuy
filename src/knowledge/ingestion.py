@@ -10,7 +10,7 @@ from src.graph.client import add_episode
 logger = logging.getLogger(__name__)
 
 # Delay between consecutive add_episode calls to let API rate limits settle
-_INTER_EPISODE_DELAY = 1.0  # seconds
+_INTER_EPISODE_DELAY = 3.0  # seconds
 
 # Episodes longer than this are split into paragraphs for better extraction
 _CHUNK_THRESHOLD = 1500
