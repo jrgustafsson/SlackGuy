@@ -15,6 +15,8 @@ from src.knowledge.ingestion import _split_into_chunks
 logger = logging.getLogger(__name__)
 
 _INTER_EPISODE_DELAY = 3.0
+_INTER_PAGE_DELAY = 5.0
+_RATE_LIMIT_COOLDOWN = 30.0
 _CHUNK_THRESHOLD = 1500
 _MIN_TEXT_LENGTH = 50
 
@@ -22,6 +24,9 @@ _MIN_TEXT_LENGTH = 50
 async def sync_wiki(config: DevOpsConfig, client: DevOpsClient) -> int:
     """Sync all wiki pages from all projects into the knowledge graph."""
     synced = 0
+    skipped = 0
+    error_count = 0
+    hit_rate_limit = False
 
     for project in config.projects:
         try:
@@ -33,7 +38,6 @@ async def sync_wiki(config: DevOpsConfig, client: DevOpsClient) -> int:
         for wiki in wikis:
             wiki_id = wiki.get("id", "")
             wiki_name = wiki.get("name", "")
-            logger.info("Syncing wiki '%s' in project '%s'", wiki_name, project)
 
             try:
                 pages = await client.get_wiki_pages(project, wiki_id)
@@ -41,19 +45,65 @@ async def sync_wiki(config: DevOpsConfig, client: DevOpsClient) -> int:
                 logger.exception("Failed to list wiki pages for %s/%s", project, wiki_name)
                 continue
 
-            for page in pages:
+            logger.info(
+                "Syncing wiki '%s' in project '%s' (%d pages)",
+                wiki_name, project, len(pages),
+            )
+
+            for idx, page in enumerate(pages, 1):
                 try:
+                    # Throttle between pages
+                    if synced > 0:
+                        if hit_rate_limit:
+                            logger.info(
+                                "Cooling down %.0fs after rate limit...",
+                                _RATE_LIMIT_COOLDOWN,
+                            )
+                            await asyncio.sleep(_RATE_LIMIT_COOLDOWN)
+                            hit_rate_limit = False
+                        else:
+                            await asyncio.sleep(_INTER_PAGE_DELAY)
+
                     count = await _sync_wiki_page(
                         config, client, project, wiki_id, wiki_name, page
                     )
-                    synced += count
-                except Exception:
-                    logger.exception(
-                        "Failed to sync wiki page %s in %s/%s",
-                        page.get("path"), project, wiki_name,
-                    )
+                    if count:
+                        synced += count
+                    else:
+                        skipped += 1
 
-    logger.info("Wiki sync complete: %d pages synced", synced)
+                    if synced > 0 and (synced % 10 == 0 or synced == 1):
+                        logger.info(
+                            "Wiki sync progress: %d synced, %d skipped, %d errors (page %d/%d)",
+                            synced, skipped, error_count, idx, len(pages),
+                        )
+
+                except Exception as e:
+                    error_count += 1
+                    is_rate_limit = "rate" in str(e).lower() or "429" in str(e)
+                    if is_rate_limit:
+                        hit_rate_limit = True
+                        logger.warning(
+                            "Rate limited on wiki page '%s' — will cool down",
+                            page.get("path"),
+                        )
+                    else:
+                        logger.exception(
+                            "Failed to sync wiki page %s in %s/%s",
+                            page.get("path"), project, wiki_name,
+                        )
+
+                    if error_count >= 5 and error_count % 5 == 0:
+                        pause = min(error_count * 10, 300)
+                        logger.warning(
+                            "Hit %d errors — pausing %ds", error_count, pause
+                        )
+                        await asyncio.sleep(pause)
+
+    logger.info(
+        "Wiki sync complete: %d synced, %d skipped, %d errors",
+        synced, skipped, error_count,
+    )
     return synced
 
 

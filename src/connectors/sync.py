@@ -16,8 +16,14 @@ from src.knowledge.ingestion import _split_into_chunks, _scope_to_group_id
 
 logger = logging.getLogger(__name__)
 
-# Delay between episode ingestions to respect rate limits
+# Delay between episode ingestions (chunks within a document)
 _INTER_EPISODE_DELAY = 3.0
+
+# Delay between documents to avoid sustained API pressure
+_INTER_DOCUMENT_DELAY = 5.0
+
+# Extra cooldown after a rate-limit was hit during the previous document
+_RATE_LIMIT_COOLDOWN = 30.0
 
 # Minimum text length to be worth ingesting
 _MIN_TEXT_LENGTH = 50
@@ -90,7 +96,11 @@ async def _ingest_document(
     doc: DocumentInfo,
     config: ConnectorConfig,
 ) -> Learning:
-    """Ingest parsed document text into Graphiti + PostgreSQL Learning."""
+    """Ingest parsed document text into Graphiti + PostgreSQL Learning.
+
+    Returns the Learning record. Raises on rate-limit so the caller can
+    apply a cooldown before the next document.
+    """
     group_id = _scope_to_group_id(config.scope, "connector", None)
     metadata = {
         "author_name": doc.modified_by or config.display_name,
@@ -109,7 +119,7 @@ async def _ingest_document(
     )
 
     episode_ids = []
-    for chunk in chunks:
+    for i, chunk in enumerate(chunks):
         if episode_ids:
             await asyncio.sleep(_INTER_EPISODE_DELAY)
         ep_id = await add_episode(
@@ -164,14 +174,32 @@ async def sync_connector(config: ConnectorConfig) -> int:
 
     synced_docs = await _get_synced_docs(config.name)
     synced_count = 0
+    skipped_count = 0
+    error_count = 0
+    hit_rate_limit = False
 
-    for doc in documents:
+    total = len(documents)
+    logger.info("Connector '%s': %d documents to process", config.name, total)
+
+    for idx, doc in enumerate(documents, 1):
         try:
             # Skip if already synced and not modified
             existing = synced_docs.get(doc.external_id)
             if existing and existing.last_modified == doc.modified_at:
-                logger.debug("Skipping unchanged document: %s", doc.title)
+                skipped_count += 1
                 continue
+
+            # Throttle between documents
+            if synced_count > 0:
+                if hit_rate_limit:
+                    logger.info(
+                        "Cooling down %.0fs after rate limit before next document...",
+                        _RATE_LIMIT_COOLDOWN,
+                    )
+                    await asyncio.sleep(_RATE_LIMIT_COOLDOWN)
+                    hit_rate_limit = False
+                else:
+                    await asyncio.sleep(_INTER_DOCUMENT_DELAY)
 
             # If document was updated, soft-delete the old learning
             if existing and existing.learning_id:
@@ -185,14 +213,13 @@ async def sync_connector(config: ConnectorConfig) -> int:
                     if old_learning:
                         old_learning.is_deleted = True
                         await session.commit()
-                        logger.info("Marked old learning %s as deleted (doc updated)", old_learning.id)
 
             # Download and parse
             raw = await connector.download_document(doc)
             text = parse_document(raw, doc.file_extension)
 
             if len(text.strip()) < _MIN_TEXT_LENGTH:
-                logger.debug("Skipping %s — too little text (%d chars)", doc.title, len(text))
+                skipped_count += 1
                 continue
 
             # Ingest into Graphiti + PostgreSQL
@@ -202,14 +229,37 @@ async def sync_connector(config: ConnectorConfig) -> int:
             await _upsert_connector_doc(config.name, doc, learning.id)
             synced_count += 1
 
-        except Exception:
-            logger.exception("Failed to sync document '%s'", doc.title)
-            continue
+            # Progress logging
+            if synced_count % 10 == 0 or synced_count == 1:
+                logger.info(
+                    "Connector '%s' progress: %d/%d synced, %d skipped, %d errors (doc %d/%d)",
+                    config.name, synced_count, total, skipped_count, error_count, idx, total,
+                )
+
+        except Exception as e:
+            error_count += 1
+            is_rate_limit = "rate" in str(e).lower() or "429" in str(e)
+            if is_rate_limit:
+                hit_rate_limit = True
+                logger.warning(
+                    "Rate limited on document '%s' — will cool down before next document",
+                    doc.title,
+                )
+            else:
+                logger.exception("Failed to sync document '%s'", doc.title)
+
+            # After many consecutive errors, pause to avoid hammering a broken API
+            if error_count >= 5 and error_count % 5 == 0:
+                pause = min(error_count * 10, 300)
+                logger.warning(
+                    "Hit %d errors — pausing %ds before continuing", error_count, pause
+                )
+                await asyncio.sleep(pause)
 
     await connector.close()
     logger.info(
-        "Connector '%s' sync complete: %d/%d documents synced",
-        config.name, synced_count, len(documents),
+        "Connector '%s' sync complete: %d synced, %d skipped (unchanged), %d errors, %d total",
+        config.name, synced_count, skipped_count, error_count, total,
     )
     return synced_count
 
