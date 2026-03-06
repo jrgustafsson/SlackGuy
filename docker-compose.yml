@@ -47,29 +47,24 @@ services:
         condition: service_healthy
     volumes:
       - ./logs/bot:/app/logs
+    # Pass ALL env vars from the .env file into the container.
+    # This automatically forwards CONNECTOR_*, AZURE_DEVOPS_*, EXT_DB_*, model
+    # overrides, and any future env-var-driven config without editing this file.
+    #
+    # For multi-instance: set ENV_FILE in your --env-file to point to itself:
+    #   ENV_FILE=.env.zyax   (in .env.zyax)
+    # Then: docker compose --env-file .env.zyax up -d
+    env_file:
+      - path: ${ENV_FILE:-.env}
+        required: false
     environment:
-      # External API keys (from .env)
-      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN}
-      SLACK_APP_TOKEN: ${SLACK_APP_TOKEN}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-      VOYAGE_API_KEY: ${VOYAGE_API_KEY}
-      # Internal service wiring (hardcoded to Docker network hostnames)
+      # Internal service wiring — overrides whatever is in .env so the bot
+      # always reaches the Docker-internal hostnames, not localhost.
       NEO4J_URI: bolt://neo4j:7687
       NEO4J_USER: neo4j
       NEO4J_PASSWORD: ${NEO4J_PASSWORD:-changeme}
       DATABASE_URL: postgresql+asyncpg://kb:${DB_PASSWORD:-changeme}@postgres:5432/knowledgebase
-      # Optional digest settings
-      DIGEST_CHANNEL_ID: ${DIGEST_CHANNEL_ID:-}
-      DIGEST_CRON_DAY: ${DIGEST_CRON_DAY:-mon}
-      DIGEST_CRON_HOUR: ${DIGEST_CRON_HOUR:-9}
-      # External database config — file is copied into image by COPY . .
-      # Set EXTERNAL_DB_CONFIG in .env to use a per-instance file (e.g. external_databases.zyax.json)
       EXTERNAL_DB_CONFIG_PATH: /app/${EXTERNAL_DB_CONFIG:-external_databases.json}
-      # External database connection URLs (empty default = gracefully disabled)
-      # Add one line per database. Both are substituted from --env-file, only the
-      # relevant one will have a value for each instance.
-      EXT_DB_TERNA_URL: ${EXT_DB_TERNA_URL:-}
-      EXT_DB_ZYAX_URL: ${EXT_DB_ZYAX_URL:-}
 
   web:
     build: .

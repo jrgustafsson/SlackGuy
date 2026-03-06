@@ -74,7 +74,7 @@ def _load_from_env() -> list[ConnectorConfig]:
         if key.startswith(_ENV_PREFIX) and key.endswith(_ENV_TYPE_SUFFIX):
             # Extract NAME from CONNECTOR_<NAME>_TYPE
             name = key[len(_ENV_PREFIX):-len(_ENV_TYPE_SUFFIX)].lower()
-            if name:
+            if name and value.strip():
                 names[name] = value.strip().lower()
 
     configs = []
