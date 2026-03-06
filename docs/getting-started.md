@@ -320,18 +320,46 @@ After granting consent, the **Status** column should show a green checkmark for 
 
 #### 4. Find your SharePoint Site ID
 
-You need the site ID for each SharePoint site you want to index. The easiest way:
+You need the site ID for each SharePoint site you want to index.
+
+**Option A: Graph Explorer (easiest — no tools needed)**
+
+1. Open the [Graph Explorer](https://developer.microsoft.com/en-us/graph/graph-explorer) and sign in with your work account.
+2. In the query bar, enter:
+   ```
+   GET https://graph.microsoft.com/v1.0/sites/{your-tenant}.sharepoint.com:/sites/{site-name}
+   ```
+   For example: `https://graph.microsoft.com/v1.0/sites/contoso.sharepoint.com:/sites/Engineering`
+3. Click **Run query**.
+4. In the response JSON, copy the `"id"` field.
+
+The site ID looks like: `contoso.sharepoint.com,xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx,yyyyyyyy-yyyy-yyyy-yyyy-yyyyyyyyyyyy`
+
+**Option B: Use your app's own credentials (CLI)**
+
+Since you already registered the Azure AD app, you can get a token with it directly:
 
 ```bash
-# Replace {your-tenant} and {site-name} with your values
-# e.g., contoso.sharepoint.com and sites/Engineering
+# 1. Get an access token using your app credentials
+TOKEN=$(curl -s -X POST \
+  "https://login.microsoftonline.com/{tenant-id}/oauth2/v2.0/token" \
+  -d "client_id={client-id}" \
+  -d "client_secret={client-secret}" \
+  -d "scope=https://graph.microsoft.com/.default" \
+  -d "grant_type=client_credentials" | jq -r '.access_token')
+
+# 2. Query for the site ID
 curl -s "https://graph.microsoft.com/v1.0/sites/{your-tenant}.sharepoint.com:/sites/{site-name}" \
-  -H "Authorization: Bearer <token>" | jq '.id'
+  -H "Authorization: Bearer $TOKEN" | jq '.id'
 ```
 
-Or use the [Graph Explorer](https://developer.microsoft.com/en-us/graph/graph-explorer) to query `GET https://graph.microsoft.com/v1.0/sites/{hostname}:/sites/{site-path}` and copy the `id` from the response.
+Replace `{tenant-id}`, `{client-id}`, and `{client-secret}` with the values from steps 1-2.
 
-The site ID looks like: `contoso.sharepoint.com,guid1,guid2`
+**Option C: Browse in SharePoint admin**
+
+1. Go to the [SharePoint admin center](https://admin.microsoft.com/sharepoint) > **Sites** > **Active sites**.
+2. Click on a site. The URL in the details panel contains the site path (e.g., `/sites/Engineering`).
+3. Use that path with Option A or B above to get the full site ID.
 
 #### 5. Configure the connector
 
@@ -426,6 +454,87 @@ When users ask questions, SharePoint-sourced knowledge is searched alongside Sla
 - [SharePoint] Johan (2026-03-01): View in SharePoint
 - Alice (2026-03-05): View message
 ```
+
+### Connect Azure DevOps (optional)
+
+KnowledgeBase can query Azure DevOps in real-time for work items, pull requests, and pipeline status. It can also periodically sync wiki pages into the knowledge graph.
+
+#### Authentication options
+
+**Option A: Personal Access Token (recommended — simplest)**
+
+1. In Azure DevOps, click your profile icon (top right) > **Personal access tokens**.
+2. Click **New Token**.
+3. Configure:
+   - **Name**: `KnowledgeBase` (or anything)
+   - **Organization**: select your org
+   - **Expiration**: max (1 year)
+   - **Scopes**: select **Custom defined**, then grant **Read** on:
+
+   | Scope | Access | Why |
+   |-------|--------|-----|
+   | **Work Items** | Read | Query open tasks, bugs, sprint items |
+   | **Code** | Read | List pull requests |
+   | **Build** | Read | Pipeline/build status and results |
+   | **Wiki** | Read | Sync wiki pages (only needed if `SYNC_WIKIS=true`) |
+
+4. Click **Create** and copy the token.
+
+> All scopes are **read-only**. The bot never writes to Azure DevOps.
+
+**Option B: Azure AD Service Principal (reuse your SharePoint app)**
+
+If you already registered an Azure AD app for SharePoint, you can reuse it:
+
+1. In the Azure Portal, go to your app registration > **API permissions** > **Add a permission**.
+2. Under **APIs my organization uses**, search for **Azure DevOps** (resource ID `499b84ac-1321-427f-aa17-267ca6975798`).
+3. Add the **`user_impersonation`** delegated permission.
+4. Click **Grant admin consent for [your org]**.
+5. In Azure DevOps: go to **Organization Settings** > **Users** > **Add users**.
+6. Add your service principal (search by the app's display name) and assign it to your project(s) with **Basic** or **Stakeholder** access.
+
+#### Configure via env vars
+
+```dotenv
+AZURE_DEVOPS_ORG=myorg
+AZURE_DEVOPS_PROJECTS=MyProject,AnotherProject
+
+# Option A: PAT auth
+AZURE_DEVOPS_PAT=your-personal-access-token
+
+# Option B: Service principal auth (can reuse SharePoint app credentials)
+# AZURE_DEVOPS_TENANT_ID=your-tenant-id
+# AZURE_DEVOPS_CLIENT_ID=your-client-id
+# AZURE_DEVOPS_CLIENT_SECRET=your-client-secret
+
+# Optional: sync DevOps wiki pages into the knowledge graph
+# AZURE_DEVOPS_SYNC_WIKIS=true
+# AZURE_DEVOPS_WIKI_SYNC_INTERVAL_HOURS=6
+```
+
+Restart the bot after adding the env vars:
+
+```bash
+docker compose restart bot
+```
+
+#### What you can ask
+
+Once configured, the bot auto-detects DevOps questions by keyword and queries the API live:
+
+| Example question | What it queries |
+|-----------------|-----------------|
+| `What are the open PRs?` | Active pull requests |
+| `Any failed pipelines?` | Recent failed builds |
+| `What's running in CI?` | In-progress builds |
+| `What's in the current sprint?` | Current iteration work items |
+| `Show open bugs` | Open work items |
+
+Results include work item IDs, assignees, PR reviewers, branch names, and links back to Azure DevOps.
+
+#### Wiki sync
+
+When `AZURE_DEVOPS_SYNC_WIKIS=true`, all wiki pages are periodically ingested into the knowledge graph. This means wiki content shows up in regular knowledge base answers with `[DevOps Wiki]` source badges — no special syntax needed.
 
 ### Invite the bot to channels
 
@@ -574,6 +683,14 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `CONNECTOR_<NAME>_SITE_IDS` | No | - | Comma-separated SharePoint site IDs |
 | `CONNECTOR_<NAME>_FOLDER_PATHS` | No | - | Comma-separated folder paths to crawl |
 | `CONNECTOR_<NAME>_SYNC_INTERVAL_HOURS` | No | `6` | Hours between sync runs |
+| `AZURE_DEVOPS_ORG` | No | - | Azure DevOps organization name |
+| `AZURE_DEVOPS_PROJECTS` | No | - | Comma-separated project names |
+| `AZURE_DEVOPS_PAT` | No | - | Personal Access Token (read-only: Work Items, Code, Build, Wiki) |
+| `AZURE_DEVOPS_TENANT_ID` | No | - | Azure AD tenant (service principal auth) |
+| `AZURE_DEVOPS_CLIENT_ID` | No | - | Azure AD client ID (service principal auth) |
+| `AZURE_DEVOPS_CLIENT_SECRET` | No | - | Azure AD client secret (service principal auth) |
+| `AZURE_DEVOPS_SYNC_WIKIS` | No | `false` | Sync DevOps wiki pages into knowledge graph |
+| `AZURE_DEVOPS_WIKI_SYNC_INTERVAL_HOURS` | No | `6` | Hours between wiki sync runs |
 
 All internal service wiring (database URIs, hostnames) is hardcoded in `docker-compose.yml` — you never need to set them. The port variables above only control which **host** ports are mapped.
 
