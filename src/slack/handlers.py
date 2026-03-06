@@ -7,6 +7,7 @@ import uuid
 from slack_bolt import App
 
 from src.knowledge.actions import extract_action_points
+from src.knowledge.reminders import create_reminder, parse_reminder
 from src.knowledge.crud import (
     count_learnings,
     list_learnings_sync,
@@ -161,6 +162,9 @@ def _handle_message(event: dict, say, client, scope: str):
         elif intent == "COMMAND:CATCHUP":
             _handle_catchup(text, user_id, channel_id, say, thread_ts)
 
+        elif intent == "COMMAND:REMIND":
+            _handle_remind(event, text, user_id, channel_id, say, client, thread_ts)
+
         elif intent == "COMMAND:ACTION_POINTS":
             _handle_action_points(event, user_id, channel_id, scope, say, client, thread_ts)
 
@@ -186,6 +190,50 @@ def _handle_message(event: dict, say, client, scope: str):
     except Exception:
         logger.exception("Error handling message")
         _say_blocks(say, error_block("Something went wrong. Please try again."), thread_ts, "Error")
+
+
+def _handle_remind(event, text, user_id, channel_id, say, client, thread_ts):
+    """Set a reminder for the user."""
+    # Strip "remind me" prefix before parsing
+    body = re.sub(r"^remind\s+me\s*", "", text, flags=re.IGNORECASE).strip()
+
+    delay, reminder_text = parse_reminder(body)
+
+    if delay is None:
+        say(
+            text="I couldn't find a time in your reminder. Try:\n"
+                 "- `remind me in 30 minutes to check the deploy`\n"
+                 "- `remind me in 2 hours about the meeting`\n"
+                 "- `remind me tomorrow to follow up with Acme`\n"
+                 "- `remind me next week about the quarterly review`",
+            thread_ts=thread_ts,
+        )
+        return
+
+    if not reminder_text:
+        reminder_text = "You asked to be reminded about this message."
+
+    source_url = _get_permalink(
+        client, channel_id, event.get("thread_ts") or event.get("ts", "")
+    )
+
+    reminder = _run_async(
+        create_reminder(
+            user_id=user_id,
+            reminder_text=reminder_text,
+            delay=delay,
+            channel_id=channel_id,
+            thread_ts=event.get("thread_ts"),
+            source_url=source_url,
+        )
+    )
+
+    remind_at = reminder.remind_at.strftime("%Y-%m-%d %H:%M UTC")
+    say(
+        text=f":alarm_clock: Got it! I'll remind you at *{remind_at}*.\n"
+             f"Reminder: _{reminder_text}_",
+        thread_ts=thread_ts,
+    )
 
 
 def _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts, client=None):

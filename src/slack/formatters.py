@@ -178,6 +178,20 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
+                    "*:alarm_clock: Reminders*\n"
+                    f"• `{mention} remind me in 30 minutes to check the deploy`\n"
+                    f"• `{mention} remind me in 2 hours about the Acme meeting`\n"
+                    f"• `{mention} remind me tomorrow to follow up with Northwind`\n"
+                    f"• `{mention} remind me next week about the quarterly review`\n"
+                    "I'll DM you when the time comes, with a link to the original message.\n"
+                ),
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
                     "*:ear: Passive channel listening*\n"
                     f"• `{mention} listen here` — silently learn every message in this channel\n"
                     f"• `{mention} stop listening` — turn off passive learning\n"

@@ -57,6 +57,30 @@ class QueryLog(Base):
     )
 
 
+class Reminder(Base):
+    __tablename__ = "reminders"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    channel_id: Mapped[str | None] = mapped_column(String(50))
+    thread_ts: Mapped[str | None] = mapped_column(String(50))
+    reminder_text: Mapped[str] = mapped_column(Text, nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(500))
+    remind_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+    is_delivered: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    __table_args__ = (
+        Index("idx_reminders_user_id", "user_id"),
+        Index("idx_reminders_remind_at", "remind_at"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<Reminder {self.id} for {self.user_id} at {self.remind_at}>"
+
+
 class BotConfig(Base):
     __tablename__ = "bot_config"
 

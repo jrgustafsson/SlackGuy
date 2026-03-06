@@ -33,6 +33,13 @@ async def _async_init():
     await init_graphiti()
 
 
+async def _reload_reminders():
+    from src.knowledge.reminders import reload_pending_reminders
+
+    logger.info("Reloading pending reminders...")
+    await reload_pending_reminders()
+
+
 def main():
     logger.info("Starting KnowledgeBase bot...")
 
@@ -42,6 +49,8 @@ def main():
 
     scheduler = start_scheduler()
     logger.info("Scheduler started.")
+
+    run_async(_reload_reminders())
 
     app, handler = create_slack_app()
     logger.info("Slack bot is running (Socket Mode). Press Ctrl+C to stop.")

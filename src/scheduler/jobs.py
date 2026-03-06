@@ -14,9 +14,17 @@ from src.slack.formatters import digest_blocks
 
 logger = logging.getLogger(__name__)
 
+_scheduler: BackgroundScheduler | None = None
+
+
+def get_scheduler() -> BackgroundScheduler | None:
+    return _scheduler
+
 
 def start_scheduler() -> BackgroundScheduler:
+    global _scheduler
     scheduler = BackgroundScheduler()
+    _scheduler = scheduler
 
     if settings.digest_channel_id:
         scheduler.add_job(
