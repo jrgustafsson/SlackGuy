@@ -33,7 +33,7 @@ cmd_up() {
     for inst in "${INSTANCES[@]}"; do
         require_instance "$inst"
         echo "--- Starting $inst ---"
-        docker compose --env-file ".env.${inst}" up --build -d
+        BOT_ENV_FILE=".env.${inst}" docker compose --env-file ".env.${inst}" up --build -d
     done
     echo "All instances started."
 }
@@ -42,7 +42,7 @@ cmd_down() {
     for inst in "${INSTANCES[@]}"; do
         require_instance "$inst"
         echo "--- Stopping $inst ---"
-        docker compose --env-file ".env.${inst}" down
+        BOT_ENV_FILE=".env.${inst}" docker compose --env-file ".env.${inst}" down
     done
     echo "All instances stopped."
 }
@@ -55,13 +55,13 @@ cmd_log() {
         exit 1
     fi
     require_instance "$instance"
-    docker compose --env-file ".env.${instance}" logs -f bot
+    BOT_ENV_FILE=".env.${instance}" docker compose --env-file ".env.${instance}" logs -f bot
 }
 
 cmd_status() {
     for inst in "${INSTANCES[@]}"; do
         echo "--- $inst ---"
-        docker compose --env-file ".env.${inst}" ps 2>/dev/null || echo "(not running)"
+        BOT_ENV_FILE=".env.${inst}" docker compose --env-file ".env.${inst}" ps 2>/dev/null || echo "(not running)"
         echo ""
     done
 }
