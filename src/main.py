@@ -75,15 +75,15 @@ def main():
 
     scheduler = start_scheduler()
 
-    # Schedule periodic connector syncs
+    # Schedule periodic connector syncs (first run ~60 s after boot)
     if connector_configs:
-        from src.connectors.scheduler import schedule_connector_syncs, run_initial_sync
+        from src.connectors.scheduler import schedule_connector_syncs
 
         schedule_connector_syncs(scheduler, connector_configs)
-        run_initial_sync(connector_configs)
 
-    # Schedule Azure DevOps wiki sync
+    # Schedule Azure DevOps wiki sync (first run ~60 s after boot)
     if devops_config and devops_config.sync_wikis:
+        from datetime import datetime, timedelta, timezone
         from src.devops.wiki_sync import sync_wiki
         from src.devops.client import DevOpsClient
 
@@ -103,9 +103,8 @@ def main():
             "interval",
             hours=devops_config.wiki_sync_interval_hours,
             id="devops_wiki_sync",
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=60),
         )
-        # Run initial wiki sync
-        _run_wiki_sync()
 
     logger.info("Scheduler started.")
 

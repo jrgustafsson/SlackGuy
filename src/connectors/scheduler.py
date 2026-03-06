@@ -13,7 +13,13 @@ def schedule_connector_syncs(
     scheduler: BackgroundScheduler,
     configs: list[ConnectorConfig],
 ) -> None:
-    """Register periodic sync jobs for each connector."""
+    """Register periodic sync jobs for each connector.
+
+    The first sync runs ~60 s after boot so the bot is responsive immediately.
+    Subsequent syncs follow the configured interval.
+    """
+    from datetime import datetime, timedelta, timezone
+
     for config in configs:
         job_id = f"connector_sync_{config.name}"
         scheduler.add_job(
@@ -22,9 +28,10 @@ def schedule_connector_syncs(
             hours=config.sync_interval_hours,
             args=[config],
             id=job_id,
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=60),
         )
         logger.info(
-            "Scheduled connector sync: '%s' every %d hour(s)",
+            "Scheduled connector sync: '%s' every %d hour(s) (first run in ~60 s)",
             config.name, config.sync_interval_hours,
         )
 
@@ -41,18 +48,3 @@ def _run_sync(config: ConnectorConfig) -> None:
         logger.exception("Scheduled sync failed for connector '%s'", config.name)
 
 
-def run_initial_sync(configs: list[ConnectorConfig]) -> None:
-    """Run an immediate sync for all connectors (called on startup)."""
-    from src.async_loop import run_async
-    from src.connectors.sync import sync_all_connectors
-
-    if not configs:
-        return
-
-    logger.info("Running initial connector sync for %d connector(s)...", len(configs))
-    try:
-        results = run_async(sync_all_connectors(configs))
-        for name, count in results.items():
-            logger.info("Initial sync '%s': %d documents", name, count)
-    except Exception:
-        logger.exception("Initial connector sync failed")
