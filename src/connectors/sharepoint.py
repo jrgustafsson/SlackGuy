@@ -141,7 +141,10 @@ class SharePointConnector(BaseConnector):
             url = f"{GRAPH_BASE}/drives/{drive_id}/items/{doc.external_id}/content"
             resp = await client.get(url, follow_redirects=True)
             if resp.status_code == 200:
-                logger.debug("Downloaded %s (%d bytes)", doc.title, len(resp.content))
+                logger.info(
+                    "Downloaded '%s' (%d bytes, url=%s)",
+                    doc.title, len(resp.content), doc.web_url,
+                )
                 return resp.content
         raise RuntimeError(f"Could not download document: {doc.title} ({doc.external_id})")
 

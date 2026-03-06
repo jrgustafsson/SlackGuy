@@ -11,20 +11,25 @@ def parse_document(content: bytes, extension: str) -> str:
     ext = extension.lower()
     try:
         if ext in (".txt", ".md", ".csv", ".log", ".json"):
-            return content.decode("utf-8", errors="replace")
+            text = content.decode("utf-8", errors="replace")
         elif ext == ".docx":
-            return _parse_docx(content)
+            text = _parse_docx(content)
         elif ext == ".pdf":
-            return _parse_pdf(content)
+            text = _parse_pdf(content)
         elif ext == ".xlsx":
-            return _parse_xlsx(content)
+            text = _parse_xlsx(content)
         elif ext == ".pptx":
-            return _parse_pptx(content)
+            text = _parse_pptx(content)
         else:
             logger.warning("Unsupported file extension: %s — attempting plain text", ext)
-            return content.decode("utf-8", errors="replace")
+            text = content.decode("utf-8", errors="replace")
+        logger.info(
+            "Parsed %s document: %d bytes -> %d chars of text",
+            ext, len(content), len(text),
+        )
+        return text
     except Exception:
-        logger.exception("Failed to parse document with extension %s", ext)
+        logger.exception("Failed to parse document with extension %s (%d bytes)", ext, len(content))
         return ""
 
 

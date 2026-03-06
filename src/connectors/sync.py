@@ -220,15 +220,24 @@ async def sync_connector(config: ConnectorConfig) -> int:
                         await session.commit()
 
             # Download and parse
+            logger.info(
+                "Processing doc %d/%d: '%s' (%s, %d bytes, url=%s)",
+                idx, total, doc.title, doc.file_extension, doc.size_bytes, doc.web_url,
+            )
             raw = await connector.download_document(doc)
             text = parse_document(raw, doc.file_extension)
 
             if len(text.strip()) < _MIN_TEXT_LENGTH:
+                logger.info("Skipping '%s' — too little text (%d chars)", doc.title, len(text.strip()))
                 skipped_count += 1
                 continue
 
             # Ingest into Graphiti + PostgreSQL
             learning = await _ingest_document(text, doc, config)
+            logger.info(
+                "Ingested '%s' -> learning %s (source_url=%s)",
+                doc.title, learning.id, doc.web_url,
+            )
 
             # Track sync state
             await _upsert_connector_doc(config.name, doc, learning.id)

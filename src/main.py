@@ -65,6 +65,14 @@ def main():
     # Load document source connectors (SharePoint, etc.)
     connector_configs = load_connector_configs(settings.connector_config_path)
     set_connector_configs(connector_configs)
+    if connector_configs:
+        for cc in connector_configs:
+            logger.info(
+                "Connector loaded: '%s' (type=%s, scope=%s, interval=%dh)",
+                cc.name, cc.type, cc.scope, cc.sync_interval_hours,
+            )
+    else:
+        logger.info("No document source connectors configured")
 
     # Load Azure DevOps configuration
     from src.devops import set_config as set_devops_config
@@ -72,6 +80,13 @@ def main():
 
     devops_config = load_devops_config()
     set_devops_config(devops_config)
+    if devops_config:
+        logger.info(
+            "Azure DevOps loaded: org=%s, projects=%s, wiki_sync=%s",
+            devops_config.organization, devops_config.projects, devops_config.sync_wikis,
+        )
+    else:
+        logger.info("Azure DevOps not configured")
 
     scheduler = start_scheduler()
 
