@@ -47,15 +47,14 @@ services:
         condition: service_healthy
     volumes:
       - ./logs/bot:/app/logs
-    # Pass ALL env vars from the .env file into the container.
-    # This automatically forwards CONNECTOR_*, AZURE_DEVOPS_*, EXT_DB_*, model
-    # overrides, and any future env-var-driven config without editing this file.
+    # Pass ALL env vars from the .env file into the container so that
+    # CONNECTOR_*, AZURE_DEVOPS_*, EXT_DB_*, and model overrides are forwarded
+    # without listing each one explicitly.
     #
-    # For multi-instance: set ENV_FILE in your --env-file to point to itself:
-    #   ENV_FILE=.env.zyax   (in .env.zyax)
-    # Then: docker compose --env-file .env.zyax up -d
+    # Single instance:  docker compose up -d          (reads .env)
+    # Multi-instance:   BOT_ENV_FILE=.env.zyax docker compose --env-file .env.zyax up -d
     env_file:
-      - path: ${ENV_FILE:-.env}
+      - path: ${BOT_ENV_FILE:-.env}
         required: false
     environment:
       # Internal service wiring — overrides whatever is in .env so the bot
