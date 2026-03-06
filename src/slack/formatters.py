@@ -218,6 +218,20 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
+                    "*:rocket: Azure DevOps*\n"
+                    "Ask about work items, PRs, and pipelines — I'll query DevOps live:\n"
+                    f"• `{mention} What are the open PRs?`\n"
+                    f"• `{mention} Any failed pipelines?`\n"
+                    f"• `{mention} What's in the current sprint?`\n"
+                    f"• `{mention} Show open bugs`\n"
+                ),
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
                     "*:file_folder: Manage learnings*\n"
                     f"• `{mention} list my learnings`\n"
                     f"• `{mention} list learnings about \"Acme\"`\n"

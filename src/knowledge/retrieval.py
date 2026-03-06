@@ -271,6 +271,9 @@ async def _find_source_links(question: str, limit: int = 10) -> str:
             if source_type == "sharepoint":
                 link = f"<{lr.source_url}|View in SharePoint>"
                 badge = "[SharePoint]"
+            elif source_type == "azure_devops":
+                link = f"<{lr.source_url}|View in DevOps>"
+                badge = "[DevOps Wiki]"
             elif source_type != "slack":
                 link = f"<{lr.source_url}|View source>"
                 badge = f"[{source_type}]"

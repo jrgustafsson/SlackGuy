@@ -1,0 +1,221 @@
+"""Azure DevOps REST API client."""
+
+import base64
+import logging
+
+import httpx
+import msal
+
+from src.devops.config import DevOpsConfig
+
+logger = logging.getLogger(__name__)
+
+DEVOPS_BASE = "https://dev.azure.com"
+DEVOPS_VSSPS = "https://vssps.dev.azure.com"
+DEVOPS_RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798"
+API_VERSION = "7.1"
+
+
+class DevOpsClient:
+    def __init__(self, config: DevOpsConfig):
+        self.config = config
+        self._client: httpx.AsyncClient | None = None
+
+    async def authenticate(self) -> None:
+        headers: dict[str, str] = {}
+
+        if self.config.auth_method == "pat":
+            encoded = base64.b64encode(f":{self.config.pat}".encode()).decode()
+            headers["Authorization"] = f"Basic {encoded}"
+        elif self.config.auth_method == "service_principal":
+            app = msal.ConfidentialClientApplication(
+                client_id=self.config.client_id,
+                client_credential=self.config.client_secret,
+                authority=f"https://login.microsoftonline.com/{self.config.tenant_id}",
+            )
+            result = app.acquire_token_for_client(
+                scopes=[f"{DEVOPS_RESOURCE}/.default"]
+            )
+            if "access_token" not in result:
+                error = result.get("error_description", result.get("error", "Unknown"))
+                raise RuntimeError(f"Azure DevOps auth failed: {error}")
+            headers["Authorization"] = f"Bearer {result['access_token']}"
+
+        self._client = httpx.AsyncClient(headers=headers, timeout=30.0)
+        logger.info("Azure DevOps client authenticated (method=%s)", self.config.auth_method)
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None:
+            raise RuntimeError("Not authenticated. Call authenticate() first.")
+        return self._client
+
+    async def _get(self, url: str, params: dict | None = None) -> dict:
+        client = self._get_client()
+        params = params or {}
+        params["api-version"] = API_VERSION
+        resp = await client.get(url, params=params)
+        resp.raise_for_status()
+        return resp.json()
+
+    async def _post(self, url: str, json_body: dict) -> dict:
+        client = self._get_client()
+        resp = await client.post(
+            url, json=json_body, params={"api-version": API_VERSION}
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    # ── Work Items ──────────────────────────────────────────────────────
+
+    async def query_work_items(
+        self, project: str, wiql: str, top: int = 50
+    ) -> list[dict]:
+        """Run a WIQL query and return full work item details."""
+        url = f"{DEVOPS_BASE}/{self.config.organization}/{project}/_apis/wit/wiql"
+        result = await self._post(url, {"query": wiql})
+
+        ids = [item["id"] for item in result.get("workItems", [])[:top]]
+        if not ids:
+            return []
+
+        # Fetch full details in batches of 200
+        items = []
+        for i in range(0, len(ids), 200):
+            batch = ids[i : i + 200]
+            ids_str = ",".join(str(x) for x in batch)
+            details_url = (
+                f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+                f"/_apis/wit/workitems?ids={ids_str}"
+                f"&fields=System.Title,System.State,System.AssignedTo,"
+                f"System.WorkItemType,System.CreatedDate,System.ChangedDate,"
+                f"System.Tags,System.IterationPath"
+            )
+            data = await self._get(details_url)
+            items.extend(data.get("value", []))
+
+        return items
+
+    async def get_open_work_items(self, project: str, top: int = 50) -> list[dict]:
+        wiql = (
+            "SELECT [System.Id] FROM WorkItems "
+            "WHERE [System.State] NOT IN ('Closed', 'Done', 'Removed', 'Resolved') "
+            "ORDER BY [System.ChangedDate] DESC"
+        )
+        return await self.query_work_items(project, wiql, top)
+
+    async def get_my_work_items(
+        self, project: str, top: int = 50
+    ) -> list[dict]:
+        wiql = (
+            "SELECT [System.Id] FROM WorkItems "
+            "WHERE [System.State] NOT IN ('Closed', 'Done', 'Removed') "
+            "AND [System.AssignedTo] = @Me "
+            "ORDER BY [System.ChangedDate] DESC"
+        )
+        return await self.query_work_items(project, wiql, top)
+
+    async def get_sprint_work_items(self, project: str, top: int = 50) -> list[dict]:
+        wiql = (
+            "SELECT [System.Id] FROM WorkItems "
+            "WHERE [System.State] NOT IN ('Closed', 'Done', 'Removed') "
+            "AND [System.IterationPath] = @CurrentIteration "
+            "ORDER BY [System.ChangedDate] DESC"
+        )
+        return await self.query_work_items(project, wiql, top)
+
+    # ── Pull Requests ───────────────────────────────────────────────────
+
+    async def get_pull_requests(
+        self, project: str, status: str = "active", top: int = 50
+    ) -> list[dict]:
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/git/pullrequests"
+        )
+        data = await self._get(
+            url, params={"searchCriteria.status": status, "$top": str(top)}
+        )
+        return data.get("value", [])
+
+    # ── Pipelines / Builds ──────────────────────────────────────────────
+
+    async def get_builds(
+        self,
+        project: str,
+        status: str | None = None,
+        result_filter: str | None = None,
+        top: int = 20,
+    ) -> list[dict]:
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}/_apis/build/builds"
+        )
+        params: dict[str, str] = {"$top": str(top)}
+        if status:
+            params["statusFilter"] = status
+        if result_filter:
+            params["resultFilter"] = result_filter
+        data = await self._get(url, params=params)
+        return data.get("value", [])
+
+    async def get_failed_builds(self, project: str, top: int = 20) -> list[dict]:
+        return await self.get_builds(project, result_filter="failed", top=top)
+
+    async def get_running_builds(self, project: str, top: int = 10) -> list[dict]:
+        return await self.get_builds(project, status="inProgress", top=top)
+
+    # ── Wiki ────────────────────────────────────────────────────────────
+
+    async def list_wikis(self, project: str) -> list[dict]:
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}/_apis/wiki/wikis"
+        )
+        data = await self._get(url)
+        return data.get("value", [])
+
+    async def get_wiki_pages(
+        self, project: str, wiki_id: str, path: str = "/"
+    ) -> list[dict]:
+        """List wiki pages recursively under a path."""
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/wiki/wikis/{wiki_id}/pages"
+        )
+        data = await self._get(
+            url, params={"path": path, "recursionLevel": "full"}
+        )
+        pages = []
+        self._collect_pages(data, pages)
+        return pages
+
+    def _collect_pages(self, page: dict, result: list[dict]) -> None:
+        if page.get("path"):
+            result.append({
+                "id": page.get("id"),
+                "path": page.get("path", ""),
+                "url": page.get("remoteUrl", ""),
+                "order": page.get("order", 0),
+            })
+        for child in page.get("subPages", []):
+            self._collect_pages(child, result)
+
+    async def get_wiki_page_content(
+        self, project: str, wiki_id: str, path: str
+    ) -> str:
+        """Get the markdown content of a wiki page."""
+        client = self._get_client()
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/wiki/wikis/{wiki_id}/pages"
+        )
+        resp = await client.get(
+            url,
+            params={"path": path, "includeContent": "true", "api-version": API_VERSION},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        return data.get("content", "")
+
+    async def close(self) -> None:
+        if self._client:
+            await self._client.aclose()
+            self._client = None

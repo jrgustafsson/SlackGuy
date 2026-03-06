@@ -280,6 +280,11 @@ def _handle_question(text, user_id, channel_id, say, thread_ts):
     if db_result:
         return
 
+    # Try Azure DevOps routing
+    devops_result = _try_devops_question(text, user_id, channel_id, say, thread_ts)
+    if devops_result:
+        return
+
     with_sources = "with sources" in text.lower()
     cleaned = text.lower().replace("with sources", "").strip()
 
@@ -399,6 +404,36 @@ def _try_db_question(text, user_id, channel_id, say, thread_ts) -> bool:
     )
     _say_blocks(say, db_result_blocks(answer, config.display_name, result.row_count), thread_ts, answer)
     return True
+
+
+def _try_devops_question(text, user_id, channel_id, say, thread_ts) -> bool:
+    """Try to answer from Azure DevOps. Returns True if handled."""
+    from src.devops import get_config
+    from src.devops.queries import matches_devops
+
+    config = get_config()
+    if not config:
+        return False
+
+    if not matches_devops(text):
+        return False
+
+    logger.info("DevOps: keyword match, querying Azure DevOps")
+    say(text=":rocket: Checking Azure DevOps...", thread_ts=thread_ts)
+
+    try:
+        from src.devops.handler import handle_devops_question
+
+        answer = _run_async(handle_devops_question(text, user_id, channel_id))
+        if answer:
+            _say_blocks(say, answer_blocks(answer), thread_ts, answer)
+            return True
+        # No results — fall through to knowledge base
+        logger.info("DevOps: no results, falling through")
+        return False
+    except Exception:
+        logger.exception("DevOps query failed")
+        return False
 
 
 def _handle_list(text, user_id, channel_id, say, thread_ts):

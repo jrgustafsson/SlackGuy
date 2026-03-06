@@ -66,6 +66,13 @@ def main():
     connector_configs = load_connector_configs(settings.connector_config_path)
     set_connector_configs(connector_configs)
 
+    # Load Azure DevOps configuration
+    from src.devops import set_config as set_devops_config
+    from src.devops.config import load_config as load_devops_config
+
+    devops_config = load_devops_config()
+    set_devops_config(devops_config)
+
     scheduler = start_scheduler()
 
     # Schedule periodic connector syncs
@@ -74,6 +81,31 @@ def main():
 
         schedule_connector_syncs(scheduler, connector_configs)
         run_initial_sync(connector_configs)
+
+    # Schedule Azure DevOps wiki sync
+    if devops_config and devops_config.sync_wikis:
+        from src.devops.wiki_sync import sync_wiki
+        from src.devops.client import DevOpsClient
+
+        def _run_wiki_sync():
+            from src.async_loop import run_async
+            try:
+                client = DevOpsClient(devops_config)
+                run_async(client.authenticate())
+                count = run_async(sync_wiki(devops_config, client))
+                run_async(client.close())
+                logger.info("Scheduled wiki sync complete: %d pages", count)
+            except Exception:
+                logger.exception("Scheduled wiki sync failed")
+
+        scheduler.add_job(
+            _run_wiki_sync,
+            "interval",
+            hours=devops_config.wiki_sync_interval_hours,
+            id="devops_wiki_sync",
+        )
+        # Run initial wiki sync
+        _run_wiki_sync()
 
     logger.info("Scheduler started.")
 
