@@ -17,3 +17,6 @@ htmlcov/
 .ruff_cache/
 data/
 logs/
+
+
+/external_databases.*.json
