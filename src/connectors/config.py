@@ -66,6 +66,15 @@ def _parse_csv(value: str) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()]
 
 
+def _parse_semicolons(value: str) -> list[str]:
+    """Split a semicolon-separated env var value into a list.
+
+    Used for fields whose values contain commas (e.g. SharePoint site IDs:
+    ``hostname,guid1,guid2``).
+    """
+    return [v.strip() for v in value.split(";") if v.strip()]
+
+
 def _load_from_env() -> list[ConnectorConfig]:
     """Discover connectors defined via CONNECTOR_<NAME>_TYPE env vars."""
     # Find all CONNECTOR_<NAME>_TYPE vars to discover connector names
@@ -96,8 +105,8 @@ def _load_from_env() -> list[ConnectorConfig]:
             max_file_size_mb=int(env("MAX_FILE_SIZE_MB", "20")),
             tenant_id=env("TENANT_ID"),
             client_id=env("CLIENT_ID"),
-            site_ids=_parse_csv(env("SITE_IDS")),
-            drive_ids=_parse_csv(env("DRIVE_IDS")),
+            site_ids=_parse_semicolons(env("SITE_IDS")),
+            drive_ids=_parse_semicolons(env("DRIVE_IDS")),
             folder_paths=_parse_csv(env("FOLDER_PATHS")),
         )
         configs.append(cfg)

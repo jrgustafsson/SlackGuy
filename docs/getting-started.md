@@ -381,7 +381,7 @@ CONNECTOR_TEAMSP_SYNC_INTERVAL_HOURS=6
 CONNECTOR_TEAMSP_SCOPE=global
 ```
 
-The name (`TEAMSP` above) can be anything — it becomes the connector's internal identifier. Use comma-separated values for lists (`SITE_IDS`, `FOLDER_PATHS`, `FILE_EXTENSIONS`).
+The name (`TEAMSP` above) can be anything — it becomes the connector's internal identifier. Use **semicolons** for `SITE_IDS` and `DRIVE_IDS` (because site IDs contain commas). Use commas for `FOLDER_PATHS` and `FILE_EXTENSIONS`.
 
 **Option B: JSON file**
 
@@ -428,8 +428,8 @@ SharePoint Site (SITE_IDS)
       └── ...
 ```
 
-- **`SITE_IDS`** — which SharePoint sites to crawl. All document libraries within each site are discovered automatically.
-- **`DRIVE_IDS`** — (optional) restrict to specific document libraries by ID. If omitted, all libraries in the site are crawled.
+- **`SITE_IDS`** — which SharePoint sites to crawl (semicolon-separated if multiple). All document libraries within each site are discovered automatically.
+- **`DRIVE_IDS`** — (optional, semicolon-separated) restrict to specific document libraries by ID. If omitted, all libraries in the site are crawled.
 - **`FOLDER_PATHS`** — limit to specific top-level folders within each library (e.g., `General,Knowledge Base`). If omitted, the entire library is crawled. The filter applies across all libraries.
 - **`SYNC_INTERVAL_HOURS`** — how often to re-sync (only new/modified files are re-ingested)
 - **`SCOPE`** — `"global"` makes documents visible to everyone
@@ -695,7 +695,7 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `CONNECTOR_<NAME>_TENANT_ID` | No | - | Azure AD tenant ID (SharePoint) |
 | `CONNECTOR_<NAME>_CLIENT_ID` | No | - | Azure AD app client ID (SharePoint) |
 | `CONNECTOR_<NAME>_CLIENT_SECRET` | No | - | Azure AD app client secret (SharePoint) |
-| `CONNECTOR_<NAME>_SITE_IDS` | No | - | Comma-separated SharePoint site IDs |
+| `CONNECTOR_<NAME>_SITE_IDS` | No | - | Semicolon-separated SharePoint site IDs |
 | `CONNECTOR_<NAME>_FOLDER_PATHS` | No | - | Comma-separated folder paths to crawl |
 | `CONNECTOR_<NAME>_SYNC_INTERVAL_HOURS` | No | `6` | Hours between sync runs |
 | `AZURE_DEVOPS_ORG` | No | - | Azure DevOps organization name |
