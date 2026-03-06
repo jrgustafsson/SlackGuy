@@ -54,16 +54,17 @@ def load_configs(config_path: str) -> list[ExternalDbConfig]:
             exclude_tables=db.get("exclude_tables", []),
             schema_annotations=db.get("schema_annotations", {}),
         )
+        url_var = f"{cfg.env_prefix}_URL"
         if cfg.connection_url:
             configs.append(cfg)
             logger.info(
-                "Loaded external DB: %s (keywords=%s, env=%s_URL)",
-                cfg.name, cfg.routing_keywords, cfg.env_prefix,
+                "Loaded external DB: %s (keywords=%s, env=%s)",
+                cfg.name, cfg.routing_keywords, url_var,
             )
         else:
             logger.warning(
-                "External DB '%s' skipped — env var %s_URL not set",
-                cfg.name, cfg.env_prefix,
+                "External DB '%s' skipped — env var %s not set (check that it's passed to the container)",
+                cfg.name, url_var,
             )
 
     logger.info("External DB config summary: %d loaded from %s", len(configs), config_path)

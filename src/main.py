@@ -43,12 +43,13 @@ async def _async_init():
     await init_graphiti()
 
     # Initialize external database connections (silently disabled if config missing)
+    logger.info("External DB config path: %s", settings.external_db_config_path)
     _ext_db_configs = load_ext_db_configs(settings.external_db_config_path)
     if _ext_db_configs:
         logger.info("Initializing %d external database connection(s)...", len(_ext_db_configs))
         await init_engines(_ext_db_configs)
     else:
-        logger.info("No external databases configured.")
+        logger.info("No external databases configured — check config path and EXT_DB_*_URL env vars")
 
 
 async def _reload_reminders():
