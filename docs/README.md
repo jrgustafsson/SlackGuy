@@ -35,6 +35,7 @@ pytest
 - **Catch up on topics** — get a structured briefing on any subject
 - **Learn from threads** — ingest an entire Slack thread (post-mortems, debug sessions)
 - **Passive channel listening** — silently capture all messages in a channel (toggle per channel)
+- **Query external databases** — ask natural-language questions against live CRM/IoT databases (LLM-generated SQL with safety guardrails)
 - **Full CRUD** — list, search, update, and delete learnings
 - **Stats & export** — knowledge base metrics and JSON export
 - **Weekly digest** — automatic summary of new knowledge posted to a channel
@@ -46,7 +47,8 @@ pytest
 | Command | Description |
 |---|---|
 | `@bot <any statement>` | Saves it as a learning |
-| `@bot <any question>` | Searches knowledge and returns an AI answer |
+| `@bot <any question>` | Searches knowledge and returns an AI answer (auto-queries external DBs if keywords match) |
+| `@bot query crm: <question>` | Explicitly queries a named external database |
 | `@bot What connects X to Y?` | Discovers relationships between entities |
 | `@bot catch me up on <topic>` | Structured briefing on a topic |
 | `@bot learn this thread` | Ingests the current thread (use inside a thread) |

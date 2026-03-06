@@ -13,9 +13,12 @@ Slack Bolt App (Socket Mode)
     |       |
     |       +-- Learning --> Graphiti add_episode() --> Neo4j
     |       |                                      +-> PostgreSQL
-    |       +-- Question --> Graphiti search() --> Claude synthesis --> Reply
+    |       +-- Question --> Router
+    |       |       +-- External DB match --> SQL gen --> Execute --> Claude synthesis --> Reply
+    |       |       +-- No match --> Graphiti search() --> Claude synthesis --> Reply
     |       +-- Command  --> CRUD operations --> PostgreSQL
     |
+    +-- External DB connections (CRM, IoT, etc.)
     +-- APScheduler (weekly digest)
     +-- FastAPI Web Dashboard
 ```
@@ -46,6 +49,14 @@ Slack Bolt App (Socket Mode)
 - Learning metadata (CRUD operations)
 - Query logs (analytics)
 - Bot configuration
+
+### External Database Querying (src/external_db/)
+- **Config**: JSON-based database definitions + env var connection strings
+- **Schema discovery**: Auto-discovers tables/columns from `information_schema`, caches 6 hours
+- **SQL generation**: Claude generates read-only SELECT queries from natural language + schema
+- **SQL validation**: Blocks writes, sensitive columns, system catalogs, enforces LIMIT, strips comments
+- **Executor**: Async query execution with timeouts and row limits
+- **Router**: Keyword matching to auto-detect which database to query
 
 ### Web Dashboard (src/web/)
 - FastAPI + Jinja2 + HTMX

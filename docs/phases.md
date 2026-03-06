@@ -37,3 +37,15 @@
 - [x] Browse & search learnings
 - [x] Analytics view (query log, popular topics, active contributors)
 - [x] Admin controls (delete any learning, manage config)
+
+## Phase 5: External Database Querying
+- [x] JSON + env var configuration for multiple external databases
+- [x] Async connection pool per external DB with statement timeouts
+- [x] Schema auto-discovery from information_schema with caching
+- [x] LLM-generated SQL (Claude) from natural language + schema context
+- [x] SQL safety validation (block writes, sensitive columns, system catalogs, comment stripping, subquery limits)
+- [x] Query execution with timeouts and row limits
+- [x] Keyword-based routing to auto-detect target database
+- [x] Explicit `query <db>: <question>` command for power users
+- [x] Answer synthesis combining DB results with optional Graphiti team knowledge
+- [x] Retry on SQL errors with error feedback to LLM

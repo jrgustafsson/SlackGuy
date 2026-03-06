@@ -46,6 +46,14 @@ src/
     migrations/        # Alembic migrations
   scheduler/
     jobs.py            # Weekly digest job
+  external_db/
+    config.py          # Load DB configs from JSON + env vars
+    connections.py     # Async engine pool per external DB
+    schema.py          # Schema discovery, caching, LLM formatting
+    sql_generator.py   # Claude generates SQL from question + schema
+    sql_validator.py   # Safety: block writes, sensitive columns, enforce LIMIT
+    executor.py        # Execute with timeout + row limit, format results
+    router.py          # Keyword matching to pick the right DB(s)
   web/
     app.py             # FastAPI app
     routes/            # learnings, analytics, admin
@@ -59,6 +67,7 @@ src/
 - **Scoping**: Learnings are `global` (channel @mention), `channel`-scoped, or `private` (DM). Retrieval respects visibility.
 - **Passive listening**: Channels where `listen here` was invoked silently ingest all messages. State stored in `bot_config` table with key prefix `listen_channel:`.
 - **Thread learning**: `learn this thread` fetches full thread via Slack API and ingests all messages as a single episode.
+- **External DB querying**: Questions auto-route to external databases via keyword matching. Claude generates read-only SQL from schema + question. Safety layers: SQL validation, sensitive column blocking, timeouts, row limits. Config via `external_databases.json` + env vars; silently disabled when missing.
 
 ## Docker Compose
 
@@ -80,7 +89,7 @@ src/
 
 Required: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `ANTHROPIC_API_KEY`, `VOYAGE_API_KEY`
 
-Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `COMPOSE_PROJECT_NAME`, `WEB_PORT`
+Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `COMPOSE_PROJECT_NAME`, `WEB_PORT`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`
 
 See `.env.example` for full reference.
 

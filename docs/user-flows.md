@@ -127,6 +127,39 @@ Bot (in #knowledge): Weekly Knowledge Digest (15 new learnings)
   - New entities discovered: Northwind, OTA v2.1, MQTT broker
 ```
 
+## Querying External Databases
+
+Ask natural language questions against live external databases (CRM, IoT, etc.):
+
+```
+User: @KnowledgeBot How many active customers do we have?
+Bot: [querying CRM System]
+Bot: You currently have 142 active customer accounts, with 23 added this quarter.
+     Source: CRM System | 142 rows queried
+```
+
+The bot auto-detects which database to query based on keywords in your question. You can also target a specific database explicitly:
+
+```
+User: @KnowledgeBot query iot: what devices have low battery?
+Bot: [querying IoT Platform]
+Bot: 5 devices currently have battery below 20%:
+     - Tracker T-042 (12%, last seen 2 hours ago)
+     - Tracker T-089 (8%, last seen 30 minutes ago)
+     ...
+     Source: IoT Platform | 5 rows queried
+```
+
+**How it works:**
+1. Keywords in your question are matched to configured databases
+2. The bot auto-discovers the database schema
+3. Claude generates a safe, read-only SQL query
+4. Results are combined with team knowledge for a natural answer
+
+**Safety:** Only SELECT queries are allowed. Sensitive columns (passwords, tokens, SSN, etc.) are blocked at both schema and query levels. Queries have timeouts and row limits.
+
+**Setup:** See the `external_databases.example.json` file and set `EXT_DB_<NAME>_URL` env vars. The feature is silently disabled when no config is present.
+
 ## Greetings & Thanks
 
 The bot responds naturally to casual messages without hitting the LLM:

@@ -257,6 +257,35 @@ Restart the bot after changing `.env`:
 docker compose restart bot
 ```
 
+### Connect external databases (optional)
+
+If your team has external PostgreSQL databases (CRM, IoT platform, etc.), you can let the bot query them with natural language.
+
+1. Copy the example config:
+```bash
+cp external_databases.example.json external_databases.json
+```
+
+2. Edit `external_databases.json` to match your databases. Each database entry needs:
+   - A `name` and `display_name`
+   - `routing_keywords` — words that trigger this database (e.g. "customer", "fleet")
+   - `env_prefix` — used to find the connection URL env var
+
+3. Set connection URLs in `.env` (use **read-only** database users):
+```dotenv
+EXT_DB_CRM_URL=postgresql+asyncpg://readonly:password@crm-host:5432/crm
+EXT_DB_IOT_URL=postgresql+asyncpg://readonly:password@iot-host:5432/iot
+```
+
+4. Restart the bot:
+```bash
+docker compose restart bot
+```
+
+The bot will auto-discover table schemas and route questions based on keywords. If the config file is missing, the feature is silently disabled.
+
+> **Security:** Always use read-only PostgreSQL users. The bot also validates all generated SQL (blocks writes, sensitive columns like passwords/tokens, system catalogs) and enforces query timeouts and row limits.
+
 ### Invite the bot to channels
 
 The bot only sees messages in channels where it's been invited. In each channel:
@@ -390,6 +419,8 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `NEO4J_BOLT_PORT` | No | `7687` | Host port for Neo4j bolt |
 | `POSTGRES_PORT` | No | `5432` | Host port for PostgreSQL |
 | `WEB_PORT` | No | `8000` | Host port for web dashboard |
+| `EXTERNAL_DB_CONFIG_PATH` | No | `external_databases.json` | Path to external DB config file |
+| `EXT_DB_<NAME>_URL` | No | - | Connection URL for each external database (use read-only users) |
 
 All internal service wiring (database URIs, hostnames) is hardcoded in `docker-compose.yml` — you never need to set them. The port variables above only control which **host** ports are mapped.
 
