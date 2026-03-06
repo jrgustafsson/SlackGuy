@@ -55,6 +55,7 @@ async def init_graphiti() -> Graphiti:
             model=settings.extraction_model,
             small_model=settings.intent_model,
         ),
+        cache=True,
     )
     embedder = VoyageAIEmbedder(
         config=VoyageAIEmbedderConfig(

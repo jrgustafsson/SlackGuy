@@ -23,7 +23,7 @@ async def generate_sql(
     response = await achat(
         prompt,
         system=SQL_GENERATION_SYSTEM,
-        model=settings.synthesis_model,
+        model=settings.sql_model,
         max_tokens=1000,
         temperature=0.0,
     )
@@ -58,7 +58,7 @@ async def generate_sql_retry(
     response = await achat(
         prompt,
         system=SQL_GENERATION_SYSTEM,
-        model=settings.synthesis_model,
+        model=settings.sql_model,
         max_tokens=1000,
         temperature=0.0,
     )

@@ -97,10 +97,11 @@ Socket Mode lets the bot connect over a WebSocket - no public URL or ngrok requi
 ### Billing note
 
 KnowledgeBase uses:
-- **Claude Haiku** for fast intent classification (~$0.25/M input tokens)
-- **Claude Sonnet** for knowledge extraction, Q&A synthesis, and digests (~$3/M input tokens)
+- **Claude Haiku** for intent classification, knowledge graph extraction, and SQL generation (~$0.80/M input tokens)
+- **Claude Sonnet** for user-facing answer synthesis and digests (~$3/M input tokens)
+- **Prompt caching** is enabled automatically — repeated system prompts cost 90% less on cache hits
 
-Expected cost for a 10-30 person team: roughly **$10-30/month**.
+All model choices are configurable via env vars (`INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTHESIS_MODEL`, `SQL_MODEL`). Expected cost for a 10-30 person team: roughly **$5-15/month**.
 
 Make sure you have billing enabled or sufficient credits in your Anthropic account.
 
@@ -542,6 +543,10 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `NEO4J_BOLT_PORT` | No | `7687` | Host port for Neo4j bolt |
 | `POSTGRES_PORT` | No | `5432` | Host port for PostgreSQL |
 | `WEB_PORT` | No | `8000` | Host port for web dashboard |
+| `INTENT_MODEL` | No | `claude-haiku-4-5-20251001` | Model for intent classification |
+| `EXTRACTION_MODEL` | No | `claude-haiku-4-5-20251001` | Model for Graphiti entity extraction |
+| `SYNTHESIS_MODEL` | No | `claude-sonnet-4-20250514` | Model for user-facing answer synthesis |
+| `SQL_MODEL` | No | `claude-haiku-4-5-20251001` | Model for SQL generation |
 | `EXTERNAL_DB_CONFIG_PATH` | No | `external_databases.json` | Path to external DB config file |
 | `EXT_DB_<NAME>_URL` | No | - | Connection URL for each external database (use read-only users) |
 | `CONNECTOR_CONFIG_PATH` | No | `connectors.json` | Path to document connector config file |

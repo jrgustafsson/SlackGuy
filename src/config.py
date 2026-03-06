@@ -40,8 +40,9 @@ class Settings(BaseSettings):
 
     # LLM model choices
     intent_model: str = "claude-haiku-4-5-20251001"
-    extraction_model: str = "claude-sonnet-4-20250514"
+    extraction_model: str = "claude-haiku-4-5-20251001"
     synthesis_model: str = "claude-sonnet-4-20250514"
+    sql_model: str = "claude-haiku-4-5-20251001"
 
     # Embedding model
     embedding_model: str = "voyage-3"

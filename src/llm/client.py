@@ -28,6 +28,15 @@ def get_async_client() -> anthropic.AsyncAnthropic:
     return _async_client
 
 
+def _cacheable_system(system: str) -> list[dict]:
+    """Wrap system prompt with cache_control for Anthropic prompt caching.
+
+    Cached system prompts cost 90% less on cache hits (5-minute TTL,
+    auto-extended on each hit). First call pays a 25% write premium.
+    """
+    return [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+
+
 def chat(
     prompt: str,
     system: str = "",
@@ -45,7 +54,7 @@ def chat(
         "temperature": temperature,
     }
     if system:
-        kwargs["system"] = system
+        kwargs["system"] = _cacheable_system(system)
     if stop_sequences:
         kwargs["stop_sequences"] = stop_sequences
 
@@ -54,6 +63,10 @@ def chat(
             response = client.messages.create(**kwargs)
             if not response.content:
                 return ""
+            usage = response.usage
+            cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
+            if cache_read:
+                logger.debug("Prompt cache hit: %d tokens read from cache", cache_read)
             return response.content[0].text
         except anthropic.RateLimitError:
             if attempt < MAX_RETRIES - 1:
@@ -89,13 +102,17 @@ async def achat(
         "temperature": temperature,
     }
     if system:
-        kwargs["system"] = system
+        kwargs["system"] = _cacheable_system(system)
 
     for attempt in range(MAX_RETRIES):
         try:
             response = await client.messages.create(**kwargs)
             if not response.content:
                 return ""
+            usage = response.usage
+            cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
+            if cache_read:
+                logger.debug("Prompt cache hit: %d tokens read from cache", cache_read)
             return response.content[0].text
         except anthropic.RateLimitError:
             if attempt < MAX_RETRIES - 1:
