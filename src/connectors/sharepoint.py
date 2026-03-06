@@ -96,9 +96,15 @@ class SharePointConnector(BaseConnector):
                 try:
                     items = await self._list_drive_items(drive_id, folder_path)
                 except httpx.HTTPStatusError as e:
-                    logger.error(
-                        "Failed to list drive %s path '%s': %s", drive_id, folder_path, e
-                    )
+                    if e.response.status_code == 404:
+                        logger.debug(
+                            "Folder '%s' not found in drive %s (expected — not all libraries have all folders)",
+                            folder_path, drive_id,
+                        )
+                    else:
+                        logger.error(
+                            "Failed to list drive %s path '%s': %s", drive_id, folder_path, e
+                        )
                     continue
 
                 for item in items:
