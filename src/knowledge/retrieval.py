@@ -46,12 +46,14 @@ async def answer_question(
     results = _deduplicate(results)
     context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
 
-    if with_sources:
-        source_links = await _find_source_links(question)
-        if source_links:
-            context += "\n\nSource message links:\n" + source_links
+    # Always look for connector source links (SharePoint, DevOps Wiki);
+    # also include Slack message links when the user explicitly asks "with sources"
+    source_links = await _find_source_links(question, connector_only=not with_sources)
+    if source_links:
+        context += "\n\nSource documents:\n" + source_links
 
-    prompt_template = SYNTHESIS_WITH_SOURCES_PROMPT if with_sources else SYNTHESIS_PROMPT
+    use_sources_prompt = with_sources or bool(source_links)
+    prompt_template = SYNTHESIS_WITH_SOURCES_PROMPT if use_sources_prompt else SYNTHESIS_PROMPT
     answer = await achat(
         prompt_template.format(context=context, question=question),
         system=SYNTHESIS_SYSTEM,
@@ -84,8 +86,14 @@ async def discover_relationships(
         context = _format_paths(paths)
 
     question = f"What connects {entity_a} to {entity_b}?"
+
+    source_links = await _find_source_links(question, connector_only=True)
+    if source_links:
+        context += "\n\nSource documents:\n" + source_links
+
+    prompt_template = SYNTHESIS_WITH_SOURCES_PROMPT if source_links else SYNTHESIS_PROMPT
     answer = await achat(
-        SYNTHESIS_PROMPT.format(context=context, question=question),
+        prompt_template.format(context=context, question=question),
         system=SYNTHESIS_SYSTEM,
         model=settings.synthesis_model,
         max_tokens=1500,
@@ -111,12 +119,22 @@ async def catchup(
 
     results = _deduplicate(results)
     context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
+
+    source_links = await _find_source_links(topic, connector_only=True)
+    if source_links:
+        context += "\n\nSource documents:\n" + source_links
+
+    prompt_template = CATCHUP_PROMPT
     answer = await achat(
-        CATCHUP_PROMPT.format(topic=topic, context=context),
+        prompt_template.format(topic=topic, context=context),
         system=CATCHUP_SYSTEM,
         model=settings.synthesis_model,
         max_tokens=3000,
     )
+
+    # Append source links after LLM response for catchup (structured briefing)
+    if source_links:
+        answer += "\n\n*Sources:*\n" + source_links
 
     await _log_query(f"catchup: {topic}", answer, user_id, channel_id, start)
     return answer
@@ -235,26 +253,34 @@ def _format_paths(paths: list[dict]) -> str:
     return "\n".join(lines)
 
 
-async def _find_source_links(question: str, limit: int = 10) -> str:
-    """Search PostgreSQL learnings for source URLs matching the question keywords."""
-    # Extract meaningful keywords (skip short/common words)
+async def _find_source_links(
+    question: str, limit: int = 5, connector_only: bool = False,
+) -> str:
+    """Search PostgreSQL learnings for source URLs matching the question keywords.
+
+    When *connector_only* is True, only return links from external connectors
+    (SharePoint, DevOps Wiki, etc.) — not Slack messages.  This is the default
+    for normal questions so users always get a link to the original document.
+    """
     words = [w for w in question.lower().split() if len(w) > 3]
     if not words:
         return ""
 
     try:
         async with async_session() as session:
-            query = (
+            q = (
                 select(Learning)
                 .where(Learning.is_deleted.is_(False))
                 .where(Learning.source_url.isnot(None))
+                .where(Learning.source_url != "")
                 .order_by(Learning.created_at.desc())
                 .limit(100)
             )
-            result = await session.execute(query)
+            if connector_only:
+                q = q.where(Learning.source_type.notin_(["slack", None]))
+            result = await session.execute(q)
             learnings = result.scalars().all()
 
-        # Score learnings by keyword overlap with the question
         scored = []
         for lr in learnings:
             text_lower = lr.original_text.lower()
@@ -263,25 +289,29 @@ async def _find_source_links(question: str, limit: int = 10) -> str:
                 scored.append((hits, lr))
         scored.sort(key=lambda x: x[0], reverse=True)
 
+        seen_urls: set[str] = set()
         lines = []
-        for _, lr in scored[:limit]:
-            author = lr.author_name or lr.author_id
-            date = lr.created_at.strftime("%Y-%m-%d")
+        for _, lr in scored:
+            if len(lines) >= limit:
+                break
+            if lr.source_url in seen_urls:
+                continue
+            seen_urls.add(lr.source_url)
+
             source_type = getattr(lr, "source_type", "slack") or "slack"
             if source_type == "sharepoint":
-                link = f"<{lr.source_url}|View in SharePoint>"
-                badge = "[SharePoint]"
+                link = f"<{lr.source_url}|{lr.author_name or 'SharePoint document'}>"
+                badge = ":page_facing_up:"
             elif source_type == "azure_devops":
-                link = f"<{lr.source_url}|View in DevOps>"
-                badge = "[DevOps Wiki]"
+                link = f"<{lr.source_url}|{lr.author_name or 'DevOps Wiki page'}>"
+                badge = ":book:"
             elif source_type != "slack":
-                link = f"<{lr.source_url}|View source>"
-                badge = f"[{source_type}]"
+                link = f"<{lr.source_url}|{lr.author_name or 'Source'}>"
+                badge = ":link:"
             else:
                 link = f"<{lr.source_url}|View message>"
-                badge = ""
-            prefix = f"{badge} " if badge else ""
-            lines.append(f"- {prefix}{author} ({date}): {link}")
+                badge = ":speech_balloon:"
+            lines.append(f"- {badge} {link}")
         return "\n".join(lines)
     except Exception:
         logger.exception("Failed to find source links")

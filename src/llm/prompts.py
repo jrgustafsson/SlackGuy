@@ -33,9 +33,9 @@ SYNTHESIS_WITH_SOURCES_PROMPT = """Context from team knowledge:
 
 Question: {question}
 
-Include source citations for each piece of information in your answer.
-For each fact, cite the author and date. When a Slack message link is available,
-include it as a clickable reference so the reader can jump to the original message."""
+After your answer, include a "Sources" section listing the relevant source document
+links from the context above. Keep the Slack link format exactly as-is (e.g. <url|title>).
+Only include sources that are actually relevant to your answer."""
 
 DIGEST_SYSTEM = """You are a team knowledge assistant creating a weekly digest.
 Summarize the new learnings added this week in a clear, organized format.
