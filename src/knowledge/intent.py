@@ -3,33 +3,172 @@ import re
 
 from src.config import settings
 from src.llm.client import chat
-from src.llm.prompts import INTENT_PROMPT, INTENT_SYSTEM
+
 
 logger = logging.getLogger(__name__)
 
-# Order matters: more specific patterns first
+# ── Command definitions ──────────────────────────────────────────────
+# Each command has: regex patterns (for fast matching) and a description
+# with examples (for LLM fallback). Adding a new command here automatically
+# updates both the regex matcher and the LLM intent prompt.
+
+COMMAND_DEFINITIONS: dict[str, dict] = {
+    "CREATE_DEVOPS": {
+        "patterns": [
+            r"^create\s+(task|bug|issue|user\s*story|feature)(\s+in\s+\S+)?\s*:",
+        ],
+        "description": "Create a work item (task, bug, etc.) in Azure DevOps",
+        "examples": [
+            "create task: Fix the login page",
+            "create bug in Oxiom: Sensor timeout",
+        ],
+    },
+    "QUERY_DB": {
+        "patterns": [r"^query\s+\w+\s*:"],
+        "description": "Query a specific external database by name",
+        "examples": ["query crm: top 10 accounts", "query iot: devices with low battery"],
+    },
+    "GOAL_TRACK": {
+        "patterns": [
+            r"^(goal|goals|epic|epics)\s*(progress|status|tracking|report|check)\b",
+            r"^how\s+are\s+we\s+tracking\s+on\s+(goals?|epics?)\b",
+            r"^(sprint|iteration)\s*(progress|status|goals?)\b",
+        ],
+        "description": "Show sprint goal/epic progress from Azure DevOps",
+        "examples": [
+            "goal progress",
+            "epic status",
+            "sprint progress Oxiom",
+            "how are we tracking on goals?",
+        ],
+    },
+    "UPDATE": {
+        "patterns": [r"^(update|edit)\s+learning\b"],
+        "description": "Update an existing learning by ID",
+        "examples": ['update learning abc-123 "corrected text"'],
+    },
+    "DELETE": {
+        "patterns": [r"^delete\s+learning\b"],
+        "description": "Delete a learning by ID",
+        "examples": ["delete learning abc-123"],
+    },
+    "SEARCH": {
+        "patterns": [r"^(list|search)\s+learnings?\s+about\b"],
+        "description": "Search learnings by topic",
+        "examples": ['list learnings about "Acme"', 'search learnings about billing'],
+    },
+    "LIST": {
+        "patterns": [r"^list\s+(my\s+)?learnings?\b"],
+        "description": "List recent or personal learnings",
+        "examples": ["list my learnings", "list learnings"],
+    },
+    "CATCHUP": {
+        "patterns": [r"^catch\s*(me\s+)?up\b"],
+        "description": "Get a structured briefing on a topic",
+        "examples": ["catch me up on Acme", "catch up on OTA issues"],
+    },
+    "EXPORT": {
+        "patterns": [r"^export\b"],
+        "description": "Export all learnings as JSON",
+        "examples": ["export"],
+    },
+    "REMIND": {
+        "patterns": [r"^remind\s+me\b"],
+        "description": "Set a timed reminder",
+        "examples": [
+            "remind me in 2 hours about the meeting",
+            "remind me tomorrow to follow up",
+        ],
+    },
+    "ACTION_POINTS": {
+        "patterns": [
+            r"^(action\s*(?:points|items)|extract\s+actions?|meeting\s+actions?)\b",
+        ],
+        "description": "Extract action items from a thread or text",
+        "examples": ["action points", "extract actions from this meeting"],
+    },
+    "LEARN_THREAD": {
+        "patterns": [r"^(learn|save|ingest)\s+(from\s+)?(this\s+)?thread\b"],
+        "description": "Ingest all messages from the current thread as a learning",
+        "examples": ["learn this thread", "save this thread"],
+    },
+    "LISTEN": {
+        "patterns": [r"^listen\s+here\b"],
+        "description": "Enable passive listening in this channel",
+        "examples": ["listen here"],
+    },
+    "STOP_LISTEN": {
+        "patterns": [r"^stop\s+listening\b"],
+        "description": "Disable passive listening in this channel",
+        "examples": ["stop listening"],
+    },
+    "HELP": {
+        "patterns": [r"^help$"],
+        "description": "Show help and available commands",
+        "examples": ["help"],
+    },
+    "STATS": {
+        "patterns": [r"^(stats|status|statistics|how many learnings)\b"],
+        "description": "Show knowledge base statistics",
+        "examples": ["stats", "how many learnings do we have?"],
+    },
+    "SOURCES": {
+        "patterns": [
+            r"^(sources|synced\s+(files|documents|docs)|recent\s+(sources|documents|docs|files))\b",
+        ],
+        "description": "Show recently synced document sources",
+        "examples": ["sources", "synced documents", "recent files"],
+    },
+    "DIGEST": {
+        "patterns": [
+            r"^(digest|weekly\s+(briefing|digest|summary|report)|briefing)\b",
+        ],
+        "description": "Generate or show the weekly progress briefing",
+        "examples": ["digest", "weekly briefing", "digest Oxiom"],
+    },
+}
+
+# Build flat pattern list for regex matching (order preserved by dict insertion order)
 COMMAND_PATTERNS = [
-    (r"^create\s+(task|bug|issue|user\s*story|feature)(\s+in\s+\S+)?\s*:", "CREATE_DEVOPS"),
-    (r"^query\s+\w+\s*:", "QUERY_DB"),
-    (r"^(goal|goals|epic|epics)\s*(progress|status|tracking|report|check)\b", "GOAL_TRACK"),
-    (r"^how\s+are\s+we\s+tracking\s+on\s+(goals?|epics?)\b", "GOAL_TRACK"),
-    (r"^(sprint|iteration)\s*(progress|status|goals?)\b", "GOAL_TRACK"),
-    (r"^(update|edit)\s+learning\b", "UPDATE"),
-    (r"^delete\s+learning\b", "DELETE"),
-    (r"^(list|search)\s+learnings?\s+about\b", "SEARCH"),
-    (r"^list\s+(my\s+)?learnings?\b", "LIST"),
-    (r"^catch\s*(me\s+)?up\b", "CATCHUP"),
-    (r"^export\b", "EXPORT"),
-    (r"^remind\s+me\b", "REMIND"),
-    (r"^(action\s*(?:points|items)|extract\s+actions?|meeting\s+actions?)\b", "ACTION_POINTS"),
-    (r"^(learn|save|ingest)\s+(from\s+)?(this\s+)?thread\b", "LEARN_THREAD"),
-    (r"^listen\s+here\b", "LISTEN"),
-    (r"^stop\s+listening\b", "STOP_LISTEN"),
-    (r"^help$", "HELP"),  # Exact match only — "help me understand X" goes to LLM
-    (r"^(stats|status|statistics|how many learnings)\b", "STATS"),
-    (r"^(sources|synced\s+(files|documents|docs)|recent\s+(sources|documents|docs|files))\b", "SOURCES"),
-    (r"^(digest|weekly\s+(briefing|digest|summary|report)|briefing)\b", "DIGEST"),
+    (pattern, cmd)
+    for cmd, defn in COMMAND_DEFINITIONS.items()
+    for pattern in defn["patterns"]
 ]
+
+
+def _build_intent_system_prompt() -> str:
+    """Build the LLM intent classification prompt from COMMAND_DEFINITIONS."""
+    lines = [
+        "You classify Slack messages sent to a knowledge bot.",
+        "Respond with EXACTLY one label from the list below.",
+        "",
+        "Commands:",
+    ]
+    for cmd, defn in COMMAND_DEFINITIONS.items():
+        examples = ", ".join(f'"{e}"' for e in defn["examples"][:2])
+        lines.append(f"  {cmd}: {defn['description']}. E.g. {examples}")
+
+    lines.extend([
+        "",
+        "Other intents:",
+        "  QUESTION: The user wants to retrieve or look up information.",
+        '    E.g. "What do we know about Acme?", "Tell me about the billing setup"',
+        "  LEARNING: The user is sharing a new fact for the bot to store.",
+        '    E.g. "Acme prefers quarterly billing", "Sensor GW-04 was replaced"',
+        "  GREETING: A casual greeting (hi, hello, hey).",
+        "  THANKS: A thank-you message.",
+        "",
+        "Rules:",
+        "- If the message clearly matches a command, return that command label.",
+        "- If the message is a question or information request, return QUESTION.",
+        "- If the message states a fact to remember, return LEARNING.",
+        "- If unsure between QUESTION and LEARNING, prefer QUESTION.",
+    ])
+    return "\n".join(lines)
+
+
+INTENT_SYSTEM = _build_intent_system_prompt()
+INTENT_PROMPT = "Classify this message:\n\n{message}"
 
 # Quick patterns that skip the LLM entirely
 GREETING_RE = re.compile(
@@ -110,16 +249,25 @@ def classify_intent(message: str) -> str:
         INTENT_PROMPT.format(message=message),
         system=INTENT_SYSTEM,
         model=settings.intent_model,
-        max_tokens=10,
+        max_tokens=20,
         temperature=0.0,
-        stop_sequences=[".", ",", "\n"],
+        stop_sequences=["\n"],
     ).strip().upper()
 
-    # LLM should only return LEARNING or QUESTION; commands are regex-only.
-    # Check for QUESTION anywhere in response to handle verbose models.
+    logger.info("Intent LLM raw=%r for: %s", result, cleaned[:80])
+
+    # Check if the LLM returned a known command label
+    for cmd in COMMAND_DEFINITIONS:
+        if cmd in result:
+            logger.info("Intent: COMMAND:%s (LLM) for: %s", cmd, cleaned[:80])
+            return f"COMMAND:{cmd}"
+
+    if "GREETING" in result:
+        return "GREETING"
+    if "THANKS" in result:
+        return "THANKS"
     if "QUESTION" in result:
-        logger.info("Intent: QUESTION (LLM raw=%r) for: %s", result, cleaned[:80])
         return "QUESTION"
 
-    logger.info("Intent: LEARNING (LLM raw=%r) for: %s", result, cleaned[:80])
+    # Default: treat as LEARNING (the LLM said LEARNING or something unexpected)
     return "LEARNING"
