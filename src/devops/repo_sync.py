@@ -209,7 +209,7 @@ async def _sync_repo_file(
             content=chunk,
             source="azure_devops_repo",
             metadata={
-                "author_name": f"Git ({repo_name})",
+                "author_name": f"{repo_name}/{file_display}",
                 "source_url": web_url,
                 "source_type": "azure_devops",
             },
@@ -224,7 +224,7 @@ async def _sync_repo_file(
         original_text=content,
         scope="global",
         author_id=f"connector:devops_repo_{config.organization}",
-        author_name=f"Git ({repo_name})",
+        author_name=f"{repo_name}/{file_display}",
         source_url=web_url,
         source_type="azure_devops",
     )
