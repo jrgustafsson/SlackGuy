@@ -190,7 +190,7 @@ def _handle_message(event: dict, say, client, scope: str):
             _handle_export(user_id, say, thread_ts)
 
         elif intent == "COMMAND:DIGEST":
-            _handle_digest(channel_id, say, thread_ts)
+            _handle_digest(text, channel_id, say, thread_ts)
 
         elif intent == "COMMAND:CREATE_DEVOPS":
             _handle_create_devops(text, user_id, say, thread_ts)
@@ -807,8 +807,9 @@ def _handle_action_points(event, user_id, channel_id, scope, say, client, thread
     )
 
 
-def _handle_digest(channel_id, say, thread_ts):
-    """Manually trigger the weekly digest and post it to the current channel."""
+def _handle_digest(text, channel_id, say, thread_ts):
+    """Manually trigger the weekly digest. Optionally filter by project: 'digest Oxiom'."""
+    from src.config import settings
     from src.scheduler.jobs import _fetch_weekly_prs
     from src.slack.formatters import digest_blocks
     from src.db.database import async_session
@@ -818,7 +819,14 @@ def _handle_digest(channel_id, say, thread_ts):
     from datetime import datetime, timedelta, timezone
     from sqlalchemy import select
 
-    say(text=":hourglass_flowing_sand: Generating weekly briefing...", thread_ts=thread_ts)
+    # Parse optional project name: "digest Oxiom" or "weekly briefing Oxiom"
+    project_filter = None
+    cleaned = re.sub(r"^(digest|weekly\s+(briefing|digest|summary|report)|briefing)\s*", "", text.strip(), flags=re.IGNORECASE).strip()
+    if cleaned:
+        project_filter = cleaned
+
+    label = f" for {project_filter}" if project_filter else ""
+    say(text=f":hourglass_flowing_sand: Generating weekly briefing{label}...", thread_ts=thread_ts)
 
     try:
         one_week_ago = datetime.now(timezone.utc) - timedelta(days=7)
@@ -832,8 +840,8 @@ def _handle_digest(channel_id, say, thread_ts):
                 )
                 learnings = list(result.scalars().all())
 
-            pr_summary = await _fetch_weekly_prs()
-            has_prs = not pr_summary.startswith("No ") and not pr_summary.startswith("Could not")
+            pr_summary = await _fetch_weekly_prs(project_filter)
+            has_prs = not pr_summary.startswith("No ") and not pr_summary.startswith("Could not") and not pr_summary.startswith("Unknown")
 
             if not learnings and not has_prs:
                 return None, 0, 0

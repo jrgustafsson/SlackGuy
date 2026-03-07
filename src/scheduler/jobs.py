@@ -52,8 +52,8 @@ def weekly_digest():
         logger.exception("Failed to generate weekly digest")
 
 
-async def _fetch_weekly_prs() -> str:
-    """Fetch merged PRs from the past week across all DevOps projects."""
+async def _fetch_weekly_prs(project_filter: str | None = None) -> str:
+    """Fetch merged PRs from the past week. Optionally filter to a single project."""
     from src.devops import get_config
     from src.devops.client import DevOpsClient
 
@@ -61,12 +61,22 @@ async def _fetch_weekly_prs() -> str:
     if not config:
         return "No Azure DevOps configured."
 
+    # Resolve project filter (alias or real name)
+    if project_filter:
+        resolved = config.resolve_project(project_filter)
+        if resolved:
+            projects_to_query = [resolved]
+        else:
+            return f"Unknown project '{project_filter}'."
+    else:
+        projects_to_query = config.projects
+
     one_week_ago = datetime.now(timezone.utc) - timedelta(days=7)
     client = DevOpsClient(config)
     try:
         await client.authenticate()
         lines = []
-        for project in config.projects:
+        for project in projects_to_query:
             prs = await client.get_completed_pull_requests(project, top=100)
             # Filter to PRs closed within the last 7 days
             recent = [
