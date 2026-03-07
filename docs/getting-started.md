@@ -265,15 +265,27 @@ And ask a question:
 
 ### Enable the weekly digest
 
-Set `DIGEST_CHANNEL_ID` in your `.env` to a Slack channel ID where the bot should post weekly summaries.
+Set `DIGEST_CHANNEL_ID` in your `.env` to a Slack channel ID where the bot should post a weekly progress briefing (merged PRs + new learnings).
 
-To find a channel ID: open Slack, right-click a channel name > **View channel details** > the ID is at the bottom of the panel (starts with `C`).
+**Finding a channel ID:** Open Slack → right-click a channel name → **View channel details** → scroll to the bottom of the panel — the ID starts with `C` (e.g. `C0123456789`).
 
 ```dotenv
 DIGEST_CHANNEL_ID=C0123456789
 DIGEST_CRON_DAY=mon
 DIGEST_CRON_HOUR=9
 ```
+
+#### Per-project digests
+
+You can also send a separate briefing per project to different channels. Each briefing only includes PRs for that project:
+
+```dotenv
+DIGEST_PROJECT_CHANNELS=Oxiom:C0123ABC,Cloo:C0456DEF
+```
+
+Uses project aliases or real DevOps names. Per-project digests run 5 minutes after the global one. Both are optional and independent — you can use either or both.
+
+You can also trigger a digest manually at any time: `@bot digest` (all projects) or `@bot digest Oxiom` (single project).
 
 Restart the bot after changing `.env`:
 
@@ -710,7 +722,8 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `VOYAGE_API_KEY` | Yes | - | Voyage AI embeddings key |
 | `NEO4J_PASSWORD` | No | `changeme` | Neo4j database password |
 | `DB_PASSWORD` | No | `changeme` | PostgreSQL database password |
-| `DIGEST_CHANNEL_ID` | No | *(disabled)* | Slack channel ID for weekly progress briefing (also triggerable via `@bot digest`) |
+| `DIGEST_CHANNEL_ID` | No | *(disabled)* | Slack channel ID for global weekly briefing (also triggerable via `@bot digest`) |
+| `DIGEST_PROJECT_CHANNELS` | No | *(disabled)* | Per-project digests: `Oxiom:C0123ABC,Cloo:C0456DEF` |
 | `DIGEST_CRON_DAY` | No | `mon` | Day of week for briefing |
 | `DIGEST_CRON_HOUR` | No | `9` | Hour (UTC) for briefing |
 | `COMPOSE_PROJECT_NAME` | No | *(directory name)* | Isolates multi-instance deployments |

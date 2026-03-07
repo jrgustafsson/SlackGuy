@@ -199,11 +199,25 @@ Bot (in #knowledge): Weekly Progress (12 learnings, 8 merged PRs)
 
 The briefing combines merged PRs from all Azure DevOps projects with new learnings and entity discoveries. Projects are displayed using their friendly alias names when configured.
 
+### Per-project digests
+
+Send a separate briefing per project to different Slack channels:
+```dotenv
+DIGEST_PROJECT_CHANNELS=Oxiom:C0123ABC,Cloo:C0456DEF
+```
+
+Each project gets its own briefing containing only its PRs, posted to its designated channel. Runs on the same schedule as the global digest (5 minutes after).
+
 ### Manual trigger
 ```
 User: @KnowledgeBot digest
 Bot: [generating weekly briefing...]
 Bot: Weekly Progress (12 learnings, 8 merged PRs)
+     ...
+
+User: @KnowledgeBot digest Oxiom
+Bot: [generating weekly briefing for Oxiom...]
+Bot: Weekly Progress (12 learnings, 5 merged PRs)
      ...
 ```
 
