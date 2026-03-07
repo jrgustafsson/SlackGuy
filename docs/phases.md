@@ -102,3 +102,4 @@
 - [x] Robust intent defaults (empty LLM → QUESTION, not LEARNING)
 - [x] Manual PR status command (`open prs`, `pr status`, `pr nudge`) with project filtering
 - [x] Clickable links to PRs, work items, and builds in bot responses
+- [x] Git repository documentation sync (selective repos, file pattern filtering, content hash change detection)

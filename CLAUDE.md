@@ -60,6 +60,7 @@ src/
     queries.py         # Live queries (work items, PRs, pipelines) with person/project filtering
     handler.py         # DevOps question handler with LLM synthesis
     wiki_sync.py       # Periodic wiki page sync with change detection
+    repo_sync.py       # Periodic Git repo documentation sync with change detection
   scheduler/
     jobs.py            # Weekly digest, per-project digests, PR review nudges
   external_db/
@@ -90,7 +91,7 @@ src/
 - **External DB querying**: Questions auto-route to external databases via keyword matching. Claude generates read-only SQL from schema + question. Falls back to knowledge base on 0 rows. Safety layers: SQL validation, sensitive column blocking, timeouts, row limits. Config via `external_databases.json` + env vars; silently disabled when missing.
 - **kb: prefix**: Forces knowledge base search, bypassing external DB and DevOps routing.
 - **Source links**: All answers include source links with dates (Slack messages, SharePoint docs, DevOps wiki pages).
-- **Document sync**: SharePoint and DevOps wikis sync periodically via APScheduler. Content hash change detection, exponential backoff for rate limits, auth error abort. Sync state tracked in `connector_documents` table.
+- **Document sync**: SharePoint, DevOps wikis, and Git repo docs sync periodically via APScheduler. Content hash change detection, exponential backoff for rate limits, auth error abort. Sync state tracked in `connector_documents` table.
 - **Azure DevOps**: Multi-project queries (PRs, builds, work items) with clickable links, person filtering, work item creation. `open prs` / `pr status` command for quick PR overview. Project aliases map friendly names to DevOps names (`AZURE_DEVOPS_PROJECT_ALIASES=Oxiom:globalConnectivity`). Real project names validated at boot from the API.
 - **Weekly progress briefing**: Combines merged PRs (all projects) with new learnings. Scheduled or triggered manually via `@bot digest` / `@bot digest Oxiom`. Per-project digests to separate channels via `DIGEST_PROJECT_CHANNELS=Oxiom:C0123ABC`.
 - **PR review nudges**: Daily open PR reminders posted to project channels. Uses `DIGEST_PROJECT_CHANNELS` mapping to route nudges to the correct Slack channel per project. Configurable via `PR_NUDGE_DAY` (default `mon-fri`), `PR_NUDGE_HOUR`/`PR_NUDGE_MINUTE`. Excludes drafts and PRs younger than `PR_NUDGE_MIN_AGE_HOURS` (default 48h).

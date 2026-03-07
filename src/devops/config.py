@@ -19,6 +19,10 @@ class DevOpsConfig:
     # Wiki sync
     sync_wikis: bool = False
     wiki_sync_interval_hours: int = 6
+    # Git repo sync — list of "project/repoName" to sync docs from
+    sync_repos: list[str] = field(default_factory=list)
+    repo_file_patterns: list[str] = field(default_factory=lambda: ["*.md", "*.txt", "*.rst"])
+    repo_sync_interval_hours: int = 6
     # Display name aliases: {"Oxiom": "globalConnectivity", "Tracker": "assetTracker"}
     # Maps friendly/product names → Azure DevOps project names
     project_aliases: dict[str, str] = field(default_factory=dict)
@@ -75,6 +79,18 @@ def load_config() -> DevOpsConfig | None:
             if alias and devops_name:
                 aliases[alias] = devops_name
 
+    # Parse sync repos: "project/repoName,project2/otherRepo"
+    sync_repos_raw = os.environ.get("AZURE_DEVOPS_SYNC_REPOS", "")
+    sync_repos = [r.strip() for r in sync_repos_raw.split(",") if r.strip()]
+
+    # Parse file patterns: "*.md,*.txt,*.rst" (default if empty)
+    repo_patterns_raw = os.environ.get("AZURE_DEVOPS_REPO_FILE_PATTERNS", "")
+    repo_patterns = (
+        [p.strip() for p in repo_patterns_raw.split(",") if p.strip()]
+        if repo_patterns_raw.strip()
+        else ["*.md", "*.txt", "*.rst"]
+    )
+
     config = DevOpsConfig(
         organization=org,
         projects=projects,
@@ -85,6 +101,11 @@ def load_config() -> DevOpsConfig | None:
         sync_wikis="true" in os.environ.get("AZURE_DEVOPS_SYNC_WIKIS", "").lower(),
         wiki_sync_interval_hours=int(
             os.environ.get("AZURE_DEVOPS_WIKI_SYNC_INTERVAL_HOURS", "6")
+        ),
+        sync_repos=sync_repos,
+        repo_file_patterns=repo_patterns,
+        repo_sync_interval_hours=int(
+            os.environ.get("AZURE_DEVOPS_REPO_SYNC_INTERVAL_HOURS", "6")
         ),
         project_aliases=aliases,
     )
@@ -97,8 +118,8 @@ def load_config() -> DevOpsConfig | None:
         return None
 
     logger.info(
-        "Azure DevOps configured: org=%s, projects=%s, aliases=%s, auth=%s, wikis=%s",
+        "Azure DevOps configured: org=%s, projects=%s, aliases=%s, auth=%s, wikis=%s, repos=%s",
         config.organization, config.projects, config.project_aliases or "none",
-        config.auth_method, config.sync_wikis,
+        config.auth_method, config.sync_wikis, config.sync_repos or "none",
     )
     return config

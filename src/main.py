@@ -169,6 +169,35 @@ def main():
             next_run_time=datetime.now(timezone.utc) + timedelta(seconds=60),
         )
 
+    # Schedule Azure DevOps Git repo doc sync (first run ~90 s after boot)
+    if devops_config and devops_config.sync_repos:
+        from datetime import datetime, timedelta, timezone
+        from src.devops.repo_sync import sync_repos
+        from src.devops.client import DevOpsClient
+
+        def _run_repo_sync():
+            from src.async_loop import run_async
+            try:
+                client = DevOpsClient(devops_config)
+                run_async(client.authenticate())
+                count = run_async(sync_repos(devops_config, client))
+                run_async(client.close())
+                logger.info("Scheduled repo sync complete: %d files", count)
+            except Exception:
+                logger.exception("Scheduled repo sync failed")
+
+        scheduler.add_job(
+            _run_repo_sync,
+            "interval",
+            hours=devops_config.repo_sync_interval_hours,
+            id="devops_repo_sync",
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=90),
+        )
+        logger.info(
+            "Git repo sync scheduled: %s (every %dh)",
+            devops_config.sync_repos, devops_config.repo_sync_interval_hours,
+        )
+
     logger.info("Scheduler started.")
 
     run_async(_reload_reminders())

@@ -41,7 +41,7 @@ pytest
 - **Passive channel listening** — silently capture all messages in a channel (toggle per channel)
 - **Query external databases** — ask natural-language questions against live CRM/IoT databases (auto-falls back to knowledge base on 0 results)
 - **SharePoint integration** — periodically sync documents from SharePoint into the knowledge graph (supports Word, PDF, Excel, PowerPoint, and plain text)
-- **Azure DevOps integration** — query work items, PRs, and pipelines live; create tasks/bugs; filter by project and person; optionally sync wiki pages into the knowledge graph
+- **Azure DevOps integration** — query work items, PRs, and pipelines live; create tasks/bugs; filter by project and person; optionally sync wiki pages and Git repo documentation into the knowledge graph
 - **Project aliases** — map friendly product names to internal DevOps project names (e.g. Oxiom → globalConnectivity)
 - **Full CRUD** — list, search, update, and delete learnings
 - **Stats, sources & export** — knowledge base metrics, synced document overview, and JSON export

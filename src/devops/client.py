@@ -330,6 +330,47 @@ class DevOpsClient:
     async def get_running_builds(self, project: str, top: int = 10) -> list[dict]:
         return await self.get_builds(project, status="inProgress", top=top)
 
+    # ── Git Repositories ────────────────────────────────────────────────
+
+    async def list_repositories(self, project: str) -> list[dict]:
+        """List all Git repositories in a project."""
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/git/repositories"
+        )
+        data = await self._get(url)
+        return data.get("value", [])
+
+    async def list_repo_items(
+        self, project: str, repo: str, path: str = "/", recursion: str = "full"
+    ) -> list[dict]:
+        """List items (files/folders) in a Git repository."""
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/git/repositories/{repo}/items"
+        )
+        data = await self._get(
+            url, params={"scopePath": path, "recursionLevel": recursion}
+        )
+        return data.get("value", [])
+
+    async def get_repo_file_content(
+        self, project: str, repo: str, path: str
+    ) -> str:
+        """Get the text content of a file from a Git repository."""
+        client = self._get_client()
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/git/repositories/{repo}/items"
+        )
+        resp = await client.get(
+            url,
+            params={"path": path, "api-version": API_VERSION},
+            headers={"Accept": "text/plain"},
+        )
+        resp.raise_for_status()
+        return resp.text
+
     # ── Wiki ────────────────────────────────────────────────────────────
 
     async def list_wikis(self, project: str) -> list[dict]:

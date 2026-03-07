@@ -464,6 +464,25 @@ Users can then say "Oxiom" instead of "globalConnectivity" in any query or comma
 
 Wiki pages (when sync is enabled) are searchable through regular knowledge base queries — no special syntax needed. Source citations show DevOps Wiki badges with links.
 
+### Git repo documentation sync
+
+Sync documentation files (Markdown, text, etc.) from specific Azure DevOps Git repositories into the knowledge graph:
+
+```dotenv
+# Comma-separated list of "project/repoName" to sync
+AZURE_DEVOPS_SYNC_REPOS=globalConnectivity/docs,assetTracker/hardware-docs
+
+# Optional: file patterns to sync (default: *.md,*.txt,*.rst)
+AZURE_DEVOPS_REPO_FILE_PATTERNS=*.md,*.txt,*.rst
+
+# Optional: sync interval in hours (default: 6)
+AZURE_DEVOPS_REPO_SYNC_INTERVAL_HOURS=6
+```
+
+Only the specified repositories are synced — the bot does not crawl all repos. Files are synced with content hash change detection (same as wiki sync), so unchanged files are skipped on subsequent runs. Synced documentation is searchable through regular knowledge base queries. Source citations link back to the file in Azure DevOps.
+
+Project aliases work in `AZURE_DEVOPS_SYNC_REPOS` — e.g. `Oxiom/docs` resolves to `globalConnectivity/docs`.
+
 ## Greetings & Thanks
 
 The bot responds naturally to casual messages without hitting the LLM:
