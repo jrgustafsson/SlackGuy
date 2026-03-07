@@ -208,6 +208,7 @@ LEARNING_META_RE = re.compile(
     r"(?:can you |could you |please )?"
     r"(?:save|store|remember|record|add|log|note|learn|keep|ingest)"
     r"\s+(?:this|that|it)"
+    r"(?:\s+(?:info|information|fact|detail|data|insight))?"
     r"(?:\s+(?:to |in |into )?(?:the )?"
     r"(?:knowledge\s*(?:base|graph|db)|kb|database|db|learnings?))?"
     r"(?:\s+please)?"
