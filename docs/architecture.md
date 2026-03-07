@@ -9,19 +9,39 @@ Slack Users
     |
 Slack Bolt App (Socket Mode)
     |
-    +-- Intent Classifier (Claude Haiku)
+    +-- Intent Classifier (Gemini Flash — regex shortcut for common patterns)
     |       |
     |       +-- Learning --> Graphiti add_episode() --> Neo4j
     |       |                                      +-> PostgreSQL
     |       +-- Question --> Router
-    |       |       +-- External DB match --> SQL gen --> Execute --> Claude synthesis --> Reply
-    |       |       +-- No match --> Graphiti search() --> Claude synthesis --> Reply
-    |       +-- Command  --> CRUD operations --> PostgreSQL
+    |       |       +-- kb: prefix ---------> Knowledge base search --> Synthesis --> Reply
+    |       |       +-- External DB match --> SQL gen --> Execute
+    |       |       |       +-- rows > 0 --> Synthesis --> Reply
+    |       |       |       +-- 0 rows ----> Fall through to knowledge base
+    |       |       +-- DevOps match ------> Azure DevOps API --> Synthesis --> Reply
+    |       |       +-- No match ----------> Knowledge base search --> Synthesis --> Reply
+    |       +-- Command  --> CRUD / stats / sources / reminders --> PostgreSQL
     |
+    +-- Document sync (SharePoint, DevOps wikis — periodic via APScheduler)
     +-- External DB connections (CRM, IoT, etc.)
-    +-- APScheduler (weekly digest)
+    +-- APScheduler (weekly digest, connector sync, wiki sync)
     +-- FastAPI Web Dashboard
 ```
+
+## LLM Model Routing
+
+KnowledgeBase uses a tiered model strategy to minimize cost while maintaining quality:
+
+| Task | Default model | Provider | Fallback |
+|------|---------------|----------|----------|
+| Intent classification | `gemini-2.5-flash` | Google | — |
+| Entity extraction (Graphiti) | `gemini-2.5-flash` | Google | — |
+| SQL generation | `claude-3-5-haiku` | Anthropic | Gemini on usage limit |
+| User-facing synthesis | `claude-sonnet-4` | Anthropic | Gemini on usage limit |
+
+All Anthropic calls automatically fall back to Gemini when API usage limits are hit. Model routing is based on the model name prefix: `gemini-*` routes to Google, everything else to Anthropic.
+
+Models are configurable via env vars: `INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTHESIS_MODEL`, `SQL_MODEL`.
 
 ## Components
 
@@ -29,26 +49,30 @@ Slack Bolt App (Socket Mode)
 - **Socket Mode**: WebSocket connection, no public URL needed
 - Handles @mentions in channels and DMs
 - Thread-based replies
-- Reaction-based feedback
 
 ### Intent Classification (src/knowledge/intent.py)
-- Regex-based command detection (fast path)
-- Claude Haiku for learning vs question classification (LLM fallback)
+- Regex-based command detection (fast path — covers all commands, common question patterns, and `?` suffix)
+- Gemini Flash for learning vs question classification (LLM fallback for ambiguous messages)
+- Bias toward QUESTION when uncertain (safer to search than to store a query as a fact)
 
 ### Knowledge Graph (src/graph/)
-- **Graphiti**: Automatic entity/relationship extraction from text
+- **Graphiti**: Automatic entity/relationship extraction from text (powered by Gemini Flash)
 - **Neo4j**: Graph storage with Cypher queries
 - Episodes (learnings) decomposed into entities + facts + relationships
 
 ### Retrieval (src/knowledge/retrieval.py)
 - Graphiti hybrid search (vector + graph)
 - Claude Sonnet for answer synthesis
+- Source links with dates always included in answers
 - Relationship discovery via graph traversal
+- Topic catch-up briefings
 
 ### PostgreSQL (src/db/)
 - Learning metadata (CRUD operations)
 - Query logs (analytics)
-- Bot configuration
+- Bot configuration (listening state)
+- Reminders (scheduled DMs)
+- Connector documents (sync state tracking)
 
 ### External Database Querying (src/external_db/)
 - **Config**: JSON-based database definitions + env var connection strings
@@ -57,6 +81,14 @@ Slack Bolt App (Socket Mode)
 - **SQL validation**: Blocks writes, sensitive columns, system catalogs, enforces LIMIT, strips comments
 - **Executor**: Async query execution with timeouts and row limits
 - **Router**: Keyword matching to auto-detect which database to query
+- **Fallback**: Returns to knowledge base search when DB query returns 0 rows
+
+### Document Sync (src/connectors/, src/devops/)
+- **SharePoint**: Periodic sync via Microsoft Graph API (Word, PDF, Excel, PowerPoint, plain text)
+- **Azure DevOps**: Live queries for work items/PRs/pipelines + periodic wiki page sync
+- **Change detection**: Content hash (SHA-256) to skip unchanged documents
+- **Rate limiting**: Exponential backoff with auth error abort
+- **Sync state**: `connector_documents` table tracks what's been synced
 
 ### Web Dashboard (src/web/)
 - FastAPI + Jinja2 + HTMX

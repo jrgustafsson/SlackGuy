@@ -10,7 +10,7 @@ Bot: Got it! Learned: Acme Corp switched to quarterly billing...
 ```
 
 **What happens:**
-1. Intent classifier detects LEARNING
+1. Intent classifier detects LEARNING (regex or Gemini Flash)
 2. Graphiti extracts entities (Acme Corp, quarterly billing, PDF invoices)
 3. Creates entity nodes and relationships in Neo4j
 4. Stores metadata in PostgreSQL
@@ -20,14 +20,23 @@ Bot: Got it! Learned: Acme Corp switched to quarterly billing...
 
 ```
 User: @KnowledgeBot What's Acme's billing setup?
-Bot: [searching indicator]
+Bot: [searching the knowledge base]
 Bot: Acme Corp uses quarterly billing and requires PDF invoices.
+     Sources:
+     - :speech_balloon: View message (2025-01-15)
+     - :page_facing_up: SharePoint document (2025-01-10)
 ```
 
-Add "with sources" for citations:
+Source links with dates are always included in answers so users can verify and trace information back to the original source.
+
+### Forcing knowledge base search
+
+Use `kb:` to skip external database and DevOps routing — useful when your question contains keywords that match an external DB but you want historic/static knowledge:
+
 ```
-User: @KnowledgeBot What do we know about Acme? with sources
-Bot: Acme uses quarterly billing (by @alice, 2025-01-15) and needs PDF invoices (by @bob, 2025-01-20).
+User: @KnowledgeBot kb: what is component J4 on the asset tracker v3?
+Bot: [searching the knowledge base]
+Bot: Component J4 on the Asset Tracker v3 is a GPS module...
 ```
 
 ## Discovering Relationships
@@ -49,6 +58,10 @@ Bot: ## OTA Update Issues
      - Fix deployed 2025-01-20, confirmed by @eve
      ### Rollback procedure
      ...
+
+     *Sources:*
+     - :page_facing_up: Firmware Guide (2025-01-18)
+     - :speech_balloon: View message (2025-01-20)
 ```
 
 ## Learning from a Thread
@@ -62,6 +75,40 @@ Bot: Got it! Thread with 8 messages
 ```
 
 Great for capturing post-mortems, debug sessions, and customer call notes.
+
+## Action Points
+
+Extract action items from threads or inline text:
+
+```
+User (in thread): @KnowledgeBot action points
+Bot: Action Points (3 items)
+     1. Deploy hotfix to GW-04 fleet — @alice (by Friday)
+     2. Update runbook with rollback steps — @bob
+     3. Schedule follow-up with Acme — unassigned (by next week)
+
+     Meeting notes also saved as learning (abc-789)
+```
+
+Or paste meeting notes inline:
+```
+User: @KnowledgeBot action points We discussed deploying the fix on Friday, Alice will handle it...
+```
+
+Identifies assignees from @mentions and deadlines. Notes are also saved as a learning.
+
+## Reminders
+
+```
+User: @KnowledgeBot remind me in 2 hours about the Acme meeting
+Bot: Got it! I'll remind you in 2 hours about "the Acme meeting".
+
+[2 hours later, via DM]
+Bot: Reminder: the Acme meeting
+     (link to original message)
+```
+
+Supported time formats: `in 30 minutes`, `in 2 hours`, `in 3 days`, `tomorrow`, `next week`.
 
 ## Passive Channel Listening
 
@@ -98,6 +145,21 @@ Bot: Knowledge Base Stats
      Total learnings: 142
      Added this week: 23
      Your learnings: 18
+```
+
+## Synced Document Sources
+
+```
+User: @KnowledgeBot sources
+Bot: Synced Document Sources
+
+     - SharePoint: 42 documents
+     - azure_devops: 18 documents
+
+     Recently synced:
+     - 2026-03-07 14:32  Network Architecture Guide (link) (SharePoint)
+     - 2026-03-07 14:30  Find new rock-pi over network (link) (azure_devops)
+     ...
 ```
 
 ## Export
@@ -138,7 +200,9 @@ Bot: You currently have 142 active customer accounts, with 23 added this quarter
      Source: CRM System | 142 rows queried
 ```
 
-The bot auto-detects which database to query based on keywords in your question. You can also target a specific database explicitly:
+The bot auto-detects which database to query based on keywords. If the query returns **0 rows**, the bot automatically falls through to the knowledge base instead.
+
+You can also target a specific database explicitly:
 
 ```
 User: @KnowledgeBot query iot: what devices have low battery?
@@ -154,11 +218,24 @@ Bot: 5 devices currently have battery below 20%:
 1. Keywords in your question are matched to configured databases
 2. The bot auto-discovers the database schema
 3. Claude generates a safe, read-only SQL query
-4. Results are combined with team knowledge for a natural answer
+4. If 0 rows returned, falls back to knowledge base search
+5. Results are combined with team knowledge for a natural answer
 
 **Safety:** Only SELECT queries are allowed. Sensitive columns (passwords, tokens, SSN, etc.) are blocked at both schema and query levels. Queries have timeouts and row limits.
 
 **Setup:** See the `external_databases.example.json` file and set `EXT_DB_<NAME>_URL` env vars. The feature is silently disabled when no config is present.
+
+## Azure DevOps
+
+Ask about work items, PRs, and pipelines:
+```
+User: @KnowledgeBot What are the open PRs?
+Bot: There are 3 open pull requests:
+     1. PR #142: Fix sensor timeout (by @alice, reviewers: @bob) — link
+     ...
+```
+
+Wiki pages (when sync is enabled) are searchable through regular knowledge base queries — no special syntax needed. Source citations show DevOps Wiki badges with links.
 
 ## Greetings & Thanks
 

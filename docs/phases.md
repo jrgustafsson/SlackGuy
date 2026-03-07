@@ -30,6 +30,8 @@
 - [x] Weekly digest (APScheduler + Slack posting)
 - [x] Onboarding/catch-up mode
 - [x] Export endpoint (JSON)
+- [x] Action points extraction from threads and inline text
+- [x] Timed reminders (DM delivery, persisted across restarts)
 
 ## Phase 4: Web Dashboard
 - [x] FastAPI backend with routes
@@ -49,3 +51,18 @@
 - [x] Explicit `query <db>: <question>` command for power users
 - [x] Answer synthesis combining DB results with optional Graphiti team knowledge
 - [x] Retry on SQL errors with error feedback to LLM
+- [x] Automatic fallback to knowledge base when DB returns 0 rows
+
+## Phase 6: Document Sync & Cost Optimization
+- [x] SharePoint connector (Microsoft Graph API) with periodic sync
+- [x] Azure DevOps wiki sync with content hash change detection
+- [x] Connector document tracking table (deduplication across restarts)
+- [x] Exponential backoff for rate limits, auth error abort
+- [x] Source links with dates always included in answers
+- [x] `sources` command to view synced documents
+- [x] `kb:` prefix to force knowledge base search
+- [x] Google Gemini integration for cheapest extraction/intent tasks
+- [x] Tiered model strategy (Gemini Flash for bulk, Claude for quality)
+- [x] Automatic Gemini fallback when Anthropic usage limits are hit
+- [x] Improved intent classification (regex shortcuts for questions, rebalanced LLM prompt)
+- [x] Multi-instance support (`BOT_ENV_FILE`, `COMPOSE_PROJECT_NAME`)

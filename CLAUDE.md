@@ -9,12 +9,13 @@ Slack-based team knowledge bot for CRM and Tech/IoT use cases. Team members @men
 | Component | Technology |
 |---|---|
 | Bot framework | `slack-bolt` with Socket Mode (no public URL needed) |
-| LLM | Anthropic Claude — Haiku for intent classification, Sonnet for extraction/synthesis |
+| LLM | Google Gemini (intent, extraction) + Anthropic Claude (synthesis, SQL) with auto-fallback |
 | Embeddings | Voyage AI (`voyage-3`) |
 | Knowledge graph | Graphiti (`graphiti-core`) + Neo4j 5 Community |
 | Application DB | PostgreSQL 16 + SQLAlchemy async (`asyncpg`) |
+| Document sync | SharePoint (Microsoft Graph API), Azure DevOps wikis |
 | Web dashboard | FastAPI + Jinja2 + HTMX (optional, behind Docker profile `web`) |
-| Scheduler | APScheduler (weekly digest) |
+| Scheduler | APScheduler (weekly digest, connector sync, wiki sync) |
 | Deployment | Docker Compose (neo4j + postgres + bot + optional web) |
 
 ## Project Structure
@@ -29,21 +30,34 @@ src/
     handlers.py        # Event handlers (@mention, DM, passive listen, commands)
     formatters.py      # Block Kit message formatting, help text
   knowledge/
-    intent.py          # Intent classification (regex patterns + Claude fallback)
+    intent.py          # Intent classification (regex patterns + Gemini fallback)
     ingestion.py       # Learning ingestion -> Graphiti + PostgreSQL
-    retrieval.py       # Search Graphiti + Claude answer synthesis
+    retrieval.py       # Search Graphiti + Claude answer synthesis + source links
     crud.py            # Update, delete, list, export, stats
     listening.py       # Per-channel passive listening state (bot_config table)
+    actions.py         # Action point extraction from threads/text
+    reminders.py       # Timed reminders (parsing, scheduling, delivery)
   llm/
-    client.py          # Anthropic Claude client wrapper
+    client.py          # Anthropic + Gemini client with auto-fallback routing
     prompts.py         # Prompt templates
   graph/
     client.py          # Graphiti client setup + Neo4j connection
     queries.py         # Custom graph queries
   db/
     database.py        # PostgreSQL connection + session factory
-    models.py          # SQLAlchemy models (Learning, QueryLog, BotConfig)
+    models.py          # SQLAlchemy models (Learning, QueryLog, Reminder, ConnectorDocument, BotConfig)
     migrations/        # Alembic migrations
+  connectors/
+    config.py          # Load connector configs from JSON + env vars
+    sharepoint.py      # SharePoint Microsoft Graph API client
+    parser.py          # Document parsing (Word, PDF, Excel, PowerPoint, text)
+    sync.py            # Sync orchestration with rate limiting
+    scheduler.py       # APScheduler integration for periodic sync
+  devops/
+    config.py          # Azure DevOps configuration
+    client.py          # DevOps REST API client
+    queries.py         # Live queries (work items, PRs, pipelines)
+    wiki_sync.py       # Periodic wiki page sync with change detection
   scheduler/
     jobs.py            # Weekly digest job
   external_db/
@@ -63,11 +77,15 @@ src/
 ## Key Patterns
 
 - **Sync/async bridging**: Slack Bolt runs synchronously. All async code (DB, Graphiti, LLM) is called via `run_async()` from `src/async_loop.py`, which manages a dedicated background event loop.
-- **Intent classification**: Fast regex matching in `intent.py` for known commands, falls back to Claude Haiku for ambiguous messages.
+- **LLM model routing**: Models prefixed with `gemini-` route to Google, everything else to Anthropic. Auto-fallback to Gemini on Anthropic usage limits. Configured via `INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTHESIS_MODEL`, `SQL_MODEL`.
+- **Intent classification**: Fast regex matching in `intent.py` for known commands and common question patterns (who/what/how/tell me about/etc.), falls back to Gemini for ambiguous messages. Biased toward QUESTION when uncertain.
 - **Scoping**: Learnings are `global` (channel @mention), `channel`-scoped, or `private` (DM). Retrieval respects visibility.
 - **Passive listening**: Channels where `listen here` was invoked silently ingest all messages. State stored in `bot_config` table with key prefix `listen_channel:`.
 - **Thread learning**: `learn this thread` fetches full thread via Slack API and ingests all messages as a single episode.
-- **External DB querying**: Questions auto-route to external databases via keyword matching. Claude generates read-only SQL from schema + question. Safety layers: SQL validation, sensitive column blocking, timeouts, row limits. Config via `external_databases.json` + env vars; silently disabled when missing.
+- **External DB querying**: Questions auto-route to external databases via keyword matching. Claude generates read-only SQL from schema + question. Falls back to knowledge base on 0 rows. Safety layers: SQL validation, sensitive column blocking, timeouts, row limits. Config via `external_databases.json` + env vars; silently disabled when missing.
+- **kb: prefix**: Forces knowledge base search, bypassing external DB and DevOps routing.
+- **Source links**: All answers include source links with dates (Slack messages, SharePoint docs, DevOps wiki pages).
+- **Document sync**: SharePoint and DevOps wikis sync periodically via APScheduler. Content hash change detection, exponential backoff for rate limits, auth error abort. Sync state tracked in `connector_documents` table.
 
 ## Docker Compose
 
@@ -76,20 +94,25 @@ src/
 - Web dashboard is behind `profiles: ["web"]` — only starts with `docker compose --profile web up -d`.
 - Application logs bind-mounted to `./logs/bot/` and `./logs/web/` with `RotatingFileHandler` (5 x 10 MB).
 - Docker log rotation configured via `x-logging` YAML anchor (json-file driver, 5 x 10 MB).
-- Multi-instance: use `docker compose --env-file .env.teamX up -d` with unique `COMPOSE_PROJECT_NAME` per instance.
+- Multi-instance: use `BOT_ENV_FILE=.env.teamX docker compose --env-file .env.teamX up -d` with unique `COMPOSE_PROJECT_NAME` per instance.
 
 ## Known Gotchas
 
 - **Neo4j property warnings**: On fresh Graphiti graphs, Neo4j warns about missing `episodes` and `fact_embedding` properties. These are harmless — suppressed via `logging.getLogger("neo4j.notifications").setLevel(logging.ERROR)`.
+- **Alembic logging hijack**: Alembic's `fileConfig()` replaces the root logger. Fixed by passing `skip_logging_config=True` via config attributes when running programmatically.
 - **`--env-file` scope**: `docker compose --env-file .env.x` must be on every command (build, up, down, logs). Running `docker compose build && docker compose --env-file .env.x up` won't pass the env file to build.
 - **Linux bind mount permissions**: Neo4j (uid 7474) and Postgres (uid 999) can't write to host directories owned by other users. That's why databases use named volumes, not bind mounts.
 - **Port conflicts with multi-instance**: Database ports aren't exposed, so only `WEB_PORT` needs to differ between instances (and only when using `--profile web`).
+- **SharePoint SITE_IDS**: Site IDs contain commas (`hostname,siteGuid,webGuid`), so multiple site IDs use semicolons as delimiter.
+- **Gemini model availability**: Google periodically retires preview models. If extraction fails with 404, update the model name in config.
 
 ## Environment Variables
 
 Required: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `ANTHROPIC_API_KEY`, `VOYAGE_API_KEY`
 
-Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `COMPOSE_PROJECT_NAME`, `WEB_PORT`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`
+Recommended: `GOOGLE_API_KEY` (enables cheap Gemini models for intent/extraction)
+
+Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `COMPOSE_PROJECT_NAME`, `WEB_PORT`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`, `CONNECTOR_<NAME>_*`, `AZURE_DEVOPS_*`
 
 See `.env.example` for full reference.
 

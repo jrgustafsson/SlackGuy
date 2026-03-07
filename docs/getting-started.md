@@ -10,7 +10,8 @@ This guide walks you through obtaining every required token/key and launching Kn
 |---|---|
 | Docker & Docker Compose | Runs Neo4j, PostgreSQL, and the bot (plus optional web dashboard) |
 | A Slack workspace where you can create apps | The bot lives in Slack |
-| An Anthropic account | Powers intent classification, knowledge extraction, and Q&A |
+| An Anthropic account | Powers user-facing answer synthesis and SQL generation |
+| A Google AI account *(optional but recommended)* | Google Gemini for cheap intent classification and entity extraction |
 | A Voyage AI account | Generates embeddings for semantic search |
 
 ---
@@ -96,14 +97,16 @@ Socket Mode lets the bot connect over a WebSocket - no public URL or ngrok requi
 
 ### Billing note
 
-KnowledgeBase uses:
-- **Claude Haiku** for intent classification, knowledge graph extraction, and SQL generation (~$0.80/M input tokens)
+KnowledgeBase uses a tiered model strategy across two providers to minimize cost:
+- **Google Gemini 2.5 Flash** for intent classification and knowledge graph extraction (cheapest, high volume)
+- **Claude 3.5 Haiku** for SQL generation (~$0.80/M input tokens)
 - **Claude Sonnet** for user-facing answer synthesis and digests (~$3/M input tokens)
-- **Prompt caching** is enabled automatically — repeated system prompts cost 90% less on cache hits
+- **Prompt caching** is enabled automatically for Anthropic — repeated system prompts cost 90% less on cache hits
+- **Automatic fallback** — if Anthropic usage limits are hit, calls fall back to Gemini automatically
 
-All model choices are configurable via env vars (`INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTHESIS_MODEL`, `SQL_MODEL`). Expected cost for a 10-30 person team: roughly **$5-15/month**.
+All model choices are configurable via env vars (`INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTHESIS_MODEL`, `SQL_MODEL`). Any model prefixed with `gemini-` routes to Google, everything else to Anthropic. Expected cost for a 10-30 person team: roughly **$5-15/month**.
 
-Make sure you have billing enabled or sufficient credits in your Anthropic account.
+Make sure you have billing enabled or sufficient credits in your Anthropic account. A Google API key (`GOOGLE_API_KEY`) is optional but strongly recommended for cost savings.
 
 ---
 
@@ -123,7 +126,22 @@ KnowledgeBase uses the `voyage-3` model. Voyage AI offers a free tier. For a med
 
 ---
 
-## Step 4 - Configure the `.env` file
+## Step 4 - Get a Google Gemini API key (optional but recommended)
+
+Google Gemini handles the high-volume, low-cost tasks (intent classification, entity extraction). Without it, those tasks fall back to Anthropic Claude (which works but costs more).
+
+1. Go to https://aistudio.google.com/app/apikey and sign in with a Google account.
+2. Click **Create API key** and copy it.
+
+> Save this as `GOOGLE_API_KEY` in your `.env` file later.
+
+### Billing note
+
+Gemini 2.5 Flash is extremely affordable. For a medium team expect well under $2/month for extraction + intent.
+
+---
+
+## Step 5 - Configure the `.env` file
 
 Now bring it all together. From the project root:
 
@@ -131,7 +149,7 @@ Now bring it all together. From the project root:
 cp .env.example .env
 ```
 
-Open `.env` in your editor and paste in the four keys you collected:
+Open `.env` in your editor and paste in the keys you collected:
 
 ```dotenv
 # REQUIRED - paste your actual values
@@ -139,6 +157,9 @@ SLACK_BOT_TOKEN=xoxb-1234567890-...
 SLACK_APP_TOKEN=xapp-1-A0123456789-...
 ANTHROPIC_API_KEY=sk-ant-api03-...
 VOYAGE_API_KEY=pa-...
+
+# RECOMMENDED - enables cheap Gemini models for extraction/intent
+GOOGLE_API_KEY=your-google-api-key
 
 # OPTIONAL - internal database passwords (defaults work fine)
 NEO4J_PASSWORD=changeme
@@ -158,7 +179,7 @@ You do **not** need to set `NEO4J_URI`, `DATABASE_URL`, or any host/port variabl
 
 ---
 
-## Step 5 - Start everything
+## Step 6 - Start everything
 
 ```bash
 docker compose up -d
@@ -194,17 +215,19 @@ docker compose logs -f bot
 
 You should see:
 ```
-bot-1  | INFO src.main: Starting KnowledgeBase bot...
-bot-1  | INFO src.main: Initializing database...
-bot-1  | INFO src.main: Initializing Graphiti knowledge graph...
+bot-1  | INFO __main__: Starting KnowledgeBase bot...
+bot-1  | INFO __main__: LLM models — intent: gemini-2.5-flash, extraction: gemini-2.5-flash, synthesis: claude-sonnet-4-20250514, sql: claude-3-5-haiku-20241022
+bot-1  | INFO __main__: Embedding model: voyage-3
+bot-1  | INFO __main__: Initializing database...
+bot-1  | INFO __main__: Initializing Graphiti knowledge graph...
 bot-1  | INFO src.graph.client: Graphiti initialized and connected to Neo4j.
-bot-1  | INFO src.main: Scheduler started.
-bot-1  | INFO src.main: Slack bot is running (Socket Mode). Press Ctrl+C to stop.
+bot-1  | INFO __main__: Scheduler started.
+bot-1  | INFO __main__: Slack bot is running (Socket Mode). Press Ctrl+C to stop.
 ```
 
 ---
 
-## Step 6 - Verify it works
+## Step 7 - Verify it works
 
 ### 6.1 Check the web dashboard (if enabled)
 
@@ -238,7 +261,7 @@ And ask a question:
 
 ---
 
-## Step 7 - Optional configuration
+## Step 8 - Optional configuration
 
 ### Enable the weekly digest
 
@@ -673,6 +696,7 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `SLACK_BOT_TOKEN` | Yes | - | Slack Bot User OAuth Token |
 | `SLACK_APP_TOKEN` | Yes | - | Slack App-Level Token (Socket Mode) |
 | `ANTHROPIC_API_KEY` | Yes | - | Claude API key |
+| `GOOGLE_API_KEY` | No | *(disabled)* | Google Gemini API key (enables cheap intent/extraction models) |
 | `VOYAGE_API_KEY` | Yes | - | Voyage AI embeddings key |
 | `NEO4J_PASSWORD` | No | `changeme` | Neo4j database password |
 | `DB_PASSWORD` | No | `changeme` | PostgreSQL database password |
@@ -684,10 +708,10 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `NEO4J_BOLT_PORT` | No | `7687` | Host port for Neo4j bolt |
 | `POSTGRES_PORT` | No | `5432` | Host port for PostgreSQL |
 | `WEB_PORT` | No | `8000` | Host port for web dashboard |
-| `INTENT_MODEL` | No | `claude-haiku-4-5-20251001` | Model for intent classification |
-| `EXTRACTION_MODEL` | No | `claude-haiku-4-5-20251001` | Model for Graphiti entity extraction |
-| `SYNTHESIS_MODEL` | No | `claude-sonnet-4-20250514` | Model for user-facing answer synthesis |
-| `SQL_MODEL` | No | `claude-haiku-4-5-20251001` | Model for SQL generation |
+| `INTENT_MODEL` | No | `gemini-2.5-flash` | Model for intent classification (Gemini — cheapest) |
+| `EXTRACTION_MODEL` | No | `gemini-2.5-flash` | Model for Graphiti entity extraction (Gemini — cheapest) |
+| `SYNTHESIS_MODEL` | No | `claude-sonnet-4-20250514` | Model for user-facing answer synthesis (Sonnet — highest quality) |
+| `SQL_MODEL` | No | `claude-3-5-haiku-20241022` | Model for SQL generation (Haiku — good reasoning, low cost) |
 | `EXTERNAL_DB_CONFIG_PATH` | No | `external_databases.json` | Path to external DB config file |
 | `EXT_DB_<NAME>_URL` | No | - | Connection URL for each external database (use read-only users) |
 | `CONNECTOR_CONFIG_PATH` | No | `connectors.json` | Path to JSON connector config (alternative to env vars) |

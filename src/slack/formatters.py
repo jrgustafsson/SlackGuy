@@ -122,9 +122,9 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                     "*:mag: Ask questions*\n"
                     f"• `{mention} What do we know about Acme?`\n"
                     f"• `{mention} Which devices had firmware issues this month?`\n"
-                    f"• `{mention} What's Northwind's billing setup?`\n"
+                    f"• `{mention} Tell me about the billing setup`\n"
                     f"• `{mention} kb: what is component J4 on the tracker?` — force knowledge base search\n"
-                    "Append `with sources` for author/date citations.\n"
+                    "Answers always include source links with dates for traceability.\n"
                 ),
             },
         },

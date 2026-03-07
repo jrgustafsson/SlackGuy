@@ -6,14 +6,14 @@ A Slack-based team knowledge bot built for CRM and Tech/IoT teams. Capture custo
 
 See **[getting-started.md](getting-started.md)** for the full step-by-step guide covering:
 - How to create the Slack app and get both tokens
-- How to get Anthropic and Voyage AI API keys
+- How to get Anthropic, Google Gemini, and Voyage AI API keys
 - How to configure `.env` and run `docker compose up`
 - Verification and troubleshooting
 
 ### TL;DR
 
 ```bash
-cp .env.example .env   # fill in the 4 required API keys
+cp .env.example .env   # fill in the required API keys
 docker compose up -d   # starts Neo4j, PostgreSQL, and the bot
 
 # Optional: include the web dashboard
@@ -30,16 +30,19 @@ pytest
 ## Key Features
 
 - **Log knowledge** — mention the bot with any fact, insight, or update
-- **Ask questions** — get AI-synthesized answers grounded in team knowledge
+- **Ask questions** — get AI-synthesized answers with source links and dates
+- **Force knowledge base** — prefix with `kb:` to skip external DB routing
 - **Discover relationships** — "What connects Acme to gateway failures?"
 - **Catch up on topics** — get a structured briefing on any subject
 - **Learn from threads** — ingest an entire Slack thread (post-mortems, debug sessions)
+- **Action points** — extract action items from threads or meeting notes
+- **Reminders** — set timed reminders that DM you when due
 - **Passive channel listening** — silently capture all messages in a channel (toggle per channel)
-- **Query external databases** — ask natural-language questions against live CRM/IoT databases (LLM-generated SQL with safety guardrails)
+- **Query external databases** — ask natural-language questions against live CRM/IoT databases (auto-falls back to knowledge base on 0 results)
 - **SharePoint integration** — periodically sync documents from SharePoint into the knowledge graph (supports Word, PDF, Excel, PowerPoint, and plain text)
 - **Azure DevOps integration** — query work items, PRs, and pipelines live; optionally sync wiki pages into the knowledge graph
 - **Full CRUD** — list, search, update, and delete learnings
-- **Stats & export** — knowledge base metrics and JSON export
+- **Stats, sources & export** — knowledge base metrics, synced document overview, and JSON export
 - **Weekly digest** — automatic summary of new knowledge posted to a channel
 - **Private notes** — DM the bot for learnings only you can query
 - **Web dashboard** *(optional)* — browse, search, and manage knowledge from a browser
@@ -49,11 +52,14 @@ pytest
 | Command | Description |
 |---|---|
 | `@bot <any statement>` | Saves it as a learning |
-| `@bot <any question>` | Searches knowledge and returns an AI answer (auto-queries external DBs if keywords match) |
+| `@bot <any question>` | Searches knowledge and returns an AI answer with sources |
+| `@bot kb: <question>` | Forces knowledge base search (skips external DB/DevOps) |
 | `@bot query crm: <question>` | Explicitly queries a named external database |
 | `@bot What connects X to Y?` | Discovers relationships between entities |
 | `@bot catch me up on <topic>` | Structured briefing on a topic |
 | `@bot learn this thread` | Ingests the current thread (use inside a thread) |
+| `@bot action points` | Extracts action items from a thread or inline text |
+| `@bot remind me in 2h to ...` | Sets a reminder (DMs you when due) |
 | `@bot listen here` | Enables passive listening in the current channel |
 | `@bot stop listening` | Disables passive listening |
 | `@bot list my learnings` | Shows your recent learnings |
@@ -61,6 +67,7 @@ pytest
 | `@bot update learning <id> "text"` | Updates a learning |
 | `@bot delete learning <id>` | Soft-deletes a learning |
 | `@bot stats` | Shows total, weekly, and personal learning counts |
+| `@bot sources` | Shows recently synced documents (SharePoint, Wiki, etc.) |
 | `@bot export` | Exports all learnings as JSON |
 | `@bot help` | Shows the help message |
 | DM the bot | Same as above, but learnings are private |
@@ -70,10 +77,11 @@ pytest
 | Component | Technology |
 |---|---|
 | Slack integration | slack-bolt (Socket Mode) |
-| LLM | Claude (Anthropic API) |
+| LLM | Google Gemini (extraction, intent) + Anthropic Claude (synthesis, SQL) with automatic fallback |
 | Knowledge graph | Graphiti + Neo4j |
 | Application DB | PostgreSQL |
 | Embeddings | Voyage AI |
+| Document sync | SharePoint (Microsoft Graph API), Azure DevOps wikis |
 | Web dashboard | FastAPI + HTMX + Jinja2 |
 | Scheduler | APScheduler |
 | Deployment | Docker Compose |
