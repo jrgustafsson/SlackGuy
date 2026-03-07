@@ -241,6 +241,20 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
+                    "*:chart_with_upwards_trend: Goal / Epic progress*\n"
+                    "Track sprint progress against Azure DevOps Epics:\n"
+                    f"• `{mention} goal progress` — all projects, current sprint\n"
+                    f"• `{mention} goal progress Oxiom` — filter by project\n"
+                    f"• `{mention} sprint status` or `{mention} epic status`\n"
+                    "Shows completion %, remaining items, and linked merged PRs per Epic.\n"
+                ),
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
                     "*:file_folder: Manage learnings*\n"
                     f"• `{mention} list my learnings`\n"
                     f"• `{mention} list learnings about \"Acme\"`\n"
@@ -376,6 +390,76 @@ def digest_blocks(digest_text: str, count: int, pr_count: int = 0) -> list[dict]
         },
     ]
     blocks.extend(_split_text_blocks(digest_text))
+    return blocks
+
+
+def goal_progress_blocks(
+    epics: list, summary: str | None = None
+) -> list[dict]:
+    """Format Epic progress data as Slack Block Kit blocks."""
+    from src.knowledge.goals import EpicProgress
+
+    title = f"Goal Progress ({len(epics)} Epic{'s' if len(epics) != 1 else ''})"
+    blocks: list[dict] = [
+        {"type": "header", "text": {"type": "plain_text", "text": title}},
+    ]
+
+    if summary:
+        blocks.append({
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": summary},
+        })
+        blocks.append({"type": "divider"})
+
+    for i, ep in enumerate(epics):
+        pct = round(100 * ep.done_items / ep.total_items) if ep.total_items else 0
+
+        if pct >= 100:
+            emoji = ":white_check_mark:"
+        elif pct >= 75:
+            emoji = ":large_green_circle:"
+        elif pct >= 50:
+            emoji = ":large_blue_circle:"
+        elif pct >= 25:
+            emoji = ":warning:"
+        else:
+            emoji = ":red_circle:"
+
+        parts = []
+        if ep.in_progress_items:
+            parts.append(f"{ep.in_progress_items} In Progress")
+        if ep.new_items:
+            parts.append(f"{ep.new_items} New")
+        status_detail = f" — {', '.join(parts)}" if parts else ""
+
+        text = (
+            f"{emoji} *{ep.title}* (#{ep.epic_id})\n"
+            f"Progress: {ep.done_items}/{ep.total_items} items ({pct}%){status_detail}"
+        )
+
+        if ep.linked_prs:
+            text += f"\nPRs merged: {len(ep.linked_prs)}"
+            for pr in ep.linked_prs[:5]:
+                pr_text = f"!{pr['id']} {pr['title']}"
+                if pr.get("url"):
+                    pr_text = f"<{pr['url']}|!{pr['id']} {pr['title']}>"
+                text += f"\n  - {pr_text} ({pr['author']})"
+
+        if ep.remaining:
+            text += "\nRemaining:"
+            for item in ep.remaining[:5]:
+                assignee = item.get("assignee", "unassigned")
+                if assignee == "unassigned":
+                    assignee = "_unassigned_"
+                text += f"\n  - #{item['id']} {item['title']} ({item['state']}, {assignee})"
+            if len(ep.remaining) > 5:
+                text += f"\n  _...and {len(ep.remaining) - 5} more_"
+
+        blocks.extend(_split_text_blocks(text))
+
+        if i < len(epics) - 1:
+            blocks.append({"type": "divider"})
+
     return blocks
 
 

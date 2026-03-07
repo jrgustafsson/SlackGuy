@@ -199,6 +199,39 @@ async def _generate_digest(project_filter: str | None = None) -> tuple[str, int,
         f"- [{lr.author_name or lr.author_id}]: {lr.original_text[:200]}" for lr in learnings
     ) if learnings else "No new learnings this week."
 
+    # Fetch goal progress for digest
+    goals_text = "No active sprint goals."
+    try:
+        from src.knowledge.goals import get_epic_progress
+        from src.devops import get_config as get_devops_config
+        from src.devops.client import DevOpsClient as DevOpsClientCls
+
+        devops_config = get_devops_config()
+        if devops_config:
+            if project_filter:
+                resolved_gp = devops_config.resolve_project(project_filter)
+                goal_projects = [resolved_gp] if resolved_gp else []
+            else:
+                goal_projects = devops_config.projects
+            devops_client = DevOpsClientCls(devops_config)
+            await devops_client.authenticate()
+            try:
+                goal_lines = []
+                for gp in goal_projects:
+                    resolved = devops_config.resolve_project(gp) or gp
+                    epics = await get_epic_progress(resolved, devops_client, devops_config)
+                    for ep in epics:
+                        pct = round(100 * ep.done_items / ep.total_items) if ep.total_items else 0
+                        goal_lines.append(
+                            f"- {ep.title}: {ep.done_items}/{ep.total_items} ({pct}%)"
+                        )
+                if goal_lines:
+                    goals_text = "\n".join(goal_lines)
+            finally:
+                await devops_client.close()
+    except Exception:
+        logger.debug("Could not fetch goal progress for digest", exc_info=True)
+
     # Cap input size to avoid huge prompts
     if len(pr_summary) > 15000:
         pr_summary = pr_summary[:15000] + "\n... (truncated)"
@@ -211,6 +244,7 @@ async def _generate_digest(project_filter: str | None = None) -> tuple[str, int,
             count=len(learnings),
             learnings=learnings_text,
             entities=", ".join(entity_names) if entity_names else "none",
+            goals=goals_text,
         ),
         system=DIGEST_SYSTEM,
         model=settings.synthesis_model,

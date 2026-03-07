@@ -79,3 +79,12 @@
 - [x] Per-project scheduled digests to separate Slack channels
 - [x] Daily PR review nudges to project channels (weekdays, excludes drafts and PRs < 48h old)
 - [x] Updated model defaults to Claude Haiku 4.5 and Sonnet 4.6
+
+## Phase 8: Goal / Epic Tracking
+- [x] DevOps client extensions (System.Parent field, sprint items, batch fetch, PR-to-work-item linking)
+- [x] Bottom-up Epic discovery (walk sprint items up to ancestor Epics)
+- [x] Per-Epic progress computation (done/in-progress/new counts, remaining items)
+- [x] Linked PR matching (recently merged PRs mapped to Epics via work item refs)
+- [x] Slack command: `goal progress`, `epic status`, `sprint progress` (with optional project filter)
+- [x] LLM-generated sprint health summary
+- [x] Goal progress section in weekly digests (scheduled and manual)

@@ -96,7 +96,7 @@ class DevOpsClient:
                 f"/_apis/wit/workitems?ids={ids_str}"
                 f"&fields=System.Title,System.State,System.AssignedTo,"
                 f"System.WorkItemType,System.CreatedDate,System.ChangedDate,"
-                f"System.Tags,System.IterationPath"
+                f"System.Tags,System.IterationPath,System.Parent"
             )
             data = await self._get(details_url)
             items.extend(data.get("value", []))
@@ -164,6 +164,51 @@ class DevOpsClient:
         )
         resp.raise_for_status()
         return resp.json()
+
+    async def get_all_sprint_items(
+        self, project: str, iteration: str | None = None, top: int = 200
+    ) -> list[dict]:
+        """Get ALL work items in a sprint (including done/closed), for progress tracking."""
+        if iteration:
+            where_clause = f"[System.IterationPath] UNDER '{iteration}'"
+        else:
+            where_clause = "[System.IterationPath] = @CurrentIteration"
+        wiql = (
+            f"SELECT [System.Id] FROM WorkItems "
+            f"WHERE {where_clause} "
+            f"ORDER BY [System.WorkItemType] DESC"
+        )
+        return await self.query_work_items(project, wiql, top)
+
+    async def get_work_items_by_ids(self, project: str, ids: list[int]) -> list[dict]:
+        """Batch-fetch work items by ID."""
+        if not ids:
+            return []
+        items = []
+        for i in range(0, len(ids), 200):
+            batch = ids[i : i + 200]
+            ids_str = ",".join(str(x) for x in batch)
+            url = (
+                f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+                f"/_apis/wit/workitems?ids={ids_str}"
+                f"&fields=System.Title,System.State,System.AssignedTo,"
+                f"System.WorkItemType,System.CreatedDate,System.ChangedDate,"
+                f"System.Tags,System.IterationPath,System.Parent"
+            )
+            data = await self._get(url)
+            items.extend(data.get("value", []))
+        return items
+
+    async def get_pr_work_item_refs(
+        self, project: str, repo_id: str, pr_id: int
+    ) -> list[dict]:
+        """Get work items linked to a specific PR."""
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/git/repositories/{repo_id}/pullrequests/{pr_id}/workitems"
+        )
+        data = await self._get(url)
+        return data.get("value", [])
 
     # ── Pull Requests ───────────────────────────────────────────────────
 

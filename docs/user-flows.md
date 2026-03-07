@@ -179,6 +179,54 @@ Bot: Got it! Learned: Budget for Project X... | Scope: private
 
 Private learnings are only queryable by you.
 
+## Goal / Epic Progress
+
+Track sprint progress against Azure DevOps Epics:
+
+```
+User: @KnowledgeBot goal progress
+Bot: [checking goal progress...]
+Bot: Goal Progress (3 Epics)
+
+  Overall sprint health: Two of three goals are on track...
+
+  :large_blue_circle: Ship v2.1 Release (#89)
+  Progress: 8/12 items (67%) — 3 In Progress, 1 New
+  PRs merged: 3
+    - !142 Fix sensor timeout (Alice)
+    - !145 Update billing API (Bob)
+    - !148 Add retry logic (Carol)
+  Remaining:
+    - #234 Billing UI migration (In Progress, Alice)
+    - #238 Integration tests (New, unassigned)
+
+  :large_green_circle: Improve Gateway Reliability (#92)
+  Progress: 5/8 items (63%) — 2 In Progress, 1 New
+  PRs merged: 1
+    - !150 Gateway reconnect handler (Dave)
+  Remaining:
+    - #245 Load testing (In Progress, Eve)
+    - #248 Monitoring alerts (New, unassigned)
+```
+
+Filter by project:
+```
+User: @KnowledgeBot goal progress Oxiom
+Bot: [checking goal progress for Oxiom...]
+Bot: Goal Progress (2 Epics)
+     ...
+```
+
+Also triggered by: `epic status`, `sprint progress`, `sprint status`, `how are we tracking on goals?`.
+
+**How it works:**
+1. Fetches all work items in the current sprint (including done/closed)
+2. Walks up parent chains to find ancestor Epics (up to 5 levels)
+3. Groups sprint items under their Epic and counts completion
+4. Finds recently merged PRs linked to sprint work items
+5. Generates an LLM summary of overall sprint health
+6. Goal progress is also included in weekly digests
+
 ## Weekly Progress Briefing
 
 Posted automatically (configurable day/time) or triggered manually with `@bot digest`:

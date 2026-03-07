@@ -55,12 +55,16 @@ DIGEST_PROMPT = """Weekly briefing data:
 **New learnings added this week ({count} total):**
 {learnings}
 
+**Sprint goal progress (Epics):**
+{goals}
+
 **New entities discovered:** {entities}
 
 Create a weekly progress briefing that:
 1. Summarizes what each project accomplished this week (based on merged PRs)
 2. Highlights key team learnings and insights
-3. Notes any connections between development work and learnings
+3. Notes sprint goal progress if available (mention completion percentages)
+4. Notes any connections between development work and learnings
 IMPORTANT: Keep it SHORT. Max ~1500 characters. Use terse bullet points, not full sentences.
 Group PRs by theme/area, don't list every PR individually."""
 
@@ -92,6 +96,17 @@ ACTION_POINTS_PROMPT = """Extract action items from the following text:
 {text}
 
 Return ONLY a valid JSON array, no other text or markdown formatting."""
+
+GOAL_SUMMARY_SYSTEM = """You summarize sprint goal progress for a team.
+Given structured Epic progress data, write 2-3 sentences highlighting what's going well,
+what's at risk, and any cross-cutting themes. Be direct and specific."""
+
+GOAL_SUMMARY_PROMPT = """Sprint progress data:
+
+{progress_data}
+
+Write a brief (2-3 sentence) summary of overall sprint health.
+Which goals are on track? Which need attention?"""
 
 INGESTION_CONFIRM = """Got it! Learned: {summary}"""
 

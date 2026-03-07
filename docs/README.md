@@ -45,6 +45,7 @@ pytest
 - **Full CRUD** — list, search, update, and delete learnings
 - **Stats, sources & export** — knowledge base metrics, synced document overview, and JSON export
 - **Weekly progress briefing** — automatic summary combining merged PRs and new learnings, grouped by project
+- **Goal / Epic progress** — track sprint progress against Azure DevOps Epics with completion %, remaining items, and linked PRs
 - **PR review nudges** — daily open PR reminders posted to project channels on weekdays
 - **Private notes** — DM the bot for learnings only you can query
 - **Web dashboard** *(optional)* — browse, search, and manage knowledge from a browser
@@ -72,6 +73,8 @@ pytest
 | `@bot create bug in Oxiom: Title` | Creates a work item in a specific project (alias or real name) |
 | `@bot stats` | Shows total, weekly, and personal learning counts |
 | `@bot sources` | Shows recently synced documents (SharePoint, Wiki, etc.) |
+| `@bot goal progress` | Shows sprint goal progress (Epic completion, PRs, remaining work) |
+| `@bot goal progress Oxiom` | Goal progress filtered to a specific project |
 | `@bot digest` | Manually generates the weekly progress briefing |
 | `@bot export` | Exports all learnings as JSON |
 | `@bot help` | Shows the help message |

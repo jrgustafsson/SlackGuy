@@ -29,6 +29,7 @@ from src.slack.formatters import (
     answer_blocks,
     db_result_blocks,
     error_block,
+    goal_progress_blocks,
     help_blocks,
     learning_confirmation,
     learning_list_blocks,
@@ -194,6 +195,9 @@ def _handle_message(event: dict, say, client, scope: str):
 
         elif intent == "COMMAND:CREATE_DEVOPS":
             _handle_create_devops(text, user_id, say, thread_ts)
+
+        elif intent == "COMMAND:GOAL_TRACK":
+            _handle_goal_track(text, say, thread_ts)
 
         elif intent == "COMMAND:QUERY_DB":
             handled = _try_db_question(text, user_id, channel_id, say, thread_ts)
@@ -571,6 +575,76 @@ def _handle_create_devops(text, user_id, say, thread_ts):
         )
 
 
+GOAL_TRACK_RE = re.compile(
+    r"(?:goals?|epics?|sprint|iteration)\s*(?:progress|status|tracking|report|check|goals?)"
+    r"(?:\s+(.+))?",
+    re.IGNORECASE,
+)
+
+
+def _handle_goal_track(text, say, thread_ts):
+    """Show Epic/goal progress from Azure DevOps."""
+    from src.config import settings
+    from src.knowledge.goals import generate_goal_report
+    from src.llm.client import achat
+    from src.llm.prompts import GOAL_SUMMARY_PROMPT, GOAL_SUMMARY_SYSTEM
+
+    # Parse optional project name
+    project_filter = None
+    match = GOAL_TRACK_RE.search(text)
+    if match and match.group(1):
+        project_filter = match.group(1).strip()
+    # Also handle "how are we tracking on goals Oxiom" style
+    if not project_filter:
+        track_match = re.search(
+            r"tracking\s+on\s+(?:goals?|epics?)\s+(.+)", text, re.IGNORECASE
+        )
+        if track_match:
+            project_filter = track_match.group(1).strip()
+
+    label = f" for {project_filter}" if project_filter else ""
+    say(text=f":chart_with_upwards_trend: Checking goal progress{label}...", thread_ts=thread_ts)
+
+    try:
+        epics = _run_async(generate_goal_report(project_filter))
+
+        if not epics:
+            say(
+                text="No active sprint goals found. Make sure Epics have children in the current sprint.",
+                thread_ts=thread_ts,
+            )
+            return
+
+        # Generate optional LLM summary
+        summary = None
+        try:
+            progress_lines = []
+            for ep in epics:
+                pct = round(100 * ep.done_items / ep.total_items) if ep.total_items else 0
+                progress_lines.append(
+                    f"- {ep.title}: {ep.done_items}/{ep.total_items} ({pct}%), "
+                    f"{ep.in_progress_items} in progress, {ep.new_items} new"
+                )
+            summary = _run_async(achat(
+                GOAL_SUMMARY_PROMPT.format(progress_data="\n".join(progress_lines)),
+                system=GOAL_SUMMARY_SYSTEM,
+                model=settings.synthesis_model,
+                max_tokens=300,
+            ))
+        except Exception:
+            logger.debug("Could not generate goal summary", exc_info=True)
+
+        blocks = goal_progress_blocks(epics, summary)
+        _say_blocks(say, blocks, thread_ts, "Goal Progress")
+
+    except Exception:
+        logger.exception("Failed to fetch goal progress")
+        _say_blocks(
+            say, error_block("Failed to fetch goal progress from Azure DevOps."),
+            thread_ts, "Error",
+        )
+
+
 def _handle_list(text, user_id, channel_id, say, thread_ts):
     if "my" in text.lower():
         learnings = list_learnings_sync(author_id=user_id, limit=10)
@@ -858,6 +932,20 @@ def _handle_digest(text, channel_id, say, thread_ts):
                 f"- [{lr.author_name or lr.author_id}]: {lr.original_text[:200]}" for lr in learnings
             ) if learnings else "No new learnings this week."
 
+            # Fetch goal progress
+            goals_text = "No active sprint goals."
+            try:
+                from src.knowledge.goals import generate_goal_report
+                epics = await generate_goal_report(project_filter)
+                if epics:
+                    goal_lines = []
+                    for ep in epics:
+                        pct = round(100 * ep.done_items / ep.total_items) if ep.total_items else 0
+                        goal_lines.append(f"- {ep.title}: {ep.done_items}/{ep.total_items} ({pct}%)")
+                    goals_text = "\n".join(goal_lines)
+            except Exception:
+                logger.debug("Could not fetch goal progress for manual digest")
+
             # Cap input size to avoid huge prompts
             if len(pr_summary) > 15000:
                 pr_summary = pr_summary[:15000] + "\n... (truncated)"
@@ -870,6 +958,7 @@ def _handle_digest(text, channel_id, say, thread_ts):
                     count=len(learnings),
                     learnings=learnings_text,
                     entities=", ".join(entity_names) if entity_names else "none",
+                    goals=goals_text,
                 ),
                 system=DIGEST_SYSTEM,
                 model=settings.synthesis_model,

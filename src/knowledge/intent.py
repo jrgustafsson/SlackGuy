@@ -11,6 +11,9 @@ logger = logging.getLogger(__name__)
 COMMAND_PATTERNS = [
     (r"^create\s+(task|bug|issue|user\s*story|feature)(\s+in\s+\S+)?\s*:", "CREATE_DEVOPS"),
     (r"^query\s+\w+\s*:", "QUERY_DB"),
+    (r"^(goal|goals|epic|epics)\s*(progress|status|tracking|report|check)\b", "GOAL_TRACK"),
+    (r"^how\s+are\s+we\s+tracking\s+on\s+(goals?|epics?)\b", "GOAL_TRACK"),
+    (r"^(sprint|iteration)\s*(progress|status|goals?)\b", "GOAL_TRACK"),
     (r"^(update|edit)\s+learning\b", "UPDATE"),
     (r"^delete\s+learning\b", "DELETE"),
     (r"^(list|search)\s+learnings?\s+about\b", "SEARCH"),
