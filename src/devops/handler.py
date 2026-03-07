@@ -15,7 +15,9 @@ logger = logging.getLogger(__name__)
 DEVOPS_SYNTHESIS_SYSTEM = """You are a team assistant with access to Azure DevOps data.
 Answer the question using the DevOps data provided (work items, PRs, builds, etc.).
 Be concise and direct. Use bullet points for lists. Format IDs and branch names in code blocks.
-If team knowledge context is also provided, incorporate it naturally."""
+If team knowledge context is also provided, incorporate it naturally.
+IMPORTANT: The data contains Slack-formatted links like <URL|text>. You MUST preserve these
+link formats exactly as-is in your answer so they render as clickable links in Slack."""
 
 DEVOPS_SYNTHESIS_PROMPT = """Azure DevOps data ({query_type}):
 {devops_data}

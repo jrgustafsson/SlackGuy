@@ -435,8 +435,9 @@ def goal_progress_blocks(
             parts.append(f"{ep.new_items} New")
         status_detail = f" — {', '.join(parts)}" if parts else ""
 
+        epic_ref = f"<{ep.epic_url}|#{ep.epic_id}>" if ep.epic_url else f"#{ep.epic_id}"
         text = (
-            f"{emoji} *{ep.title}* (#{ep.epic_id})\n"
+            f"{emoji} *{ep.title}* ({epic_ref})\n"
             f"Progress: {ep.done_items}/{ep.total_items} items ({pct}%){status_detail}"
         )
 
@@ -454,7 +455,8 @@ def goal_progress_blocks(
                 assignee = item.get("assignee", "unassigned")
                 if assignee == "unassigned":
                     assignee = "_unassigned_"
-                text += f"\n  - #{item['id']} {item['title']} ({item['state']}, {assignee})"
+                item_ref = f"<{item['url']}|#{item['id']}>" if item.get("url") else f"#{item['id']}"
+                text += f"\n  - {item_ref} {item['title']} ({item['state']}, {assignee})"
             if len(ep.remaining) > 5:
                 text += f"\n  _...and {len(ep.remaining) - 5} more_"
 

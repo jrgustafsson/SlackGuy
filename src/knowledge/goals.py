@@ -25,8 +25,17 @@ class EpicProgress:
     done_items: int
     in_progress_items: int
     new_items: int
+    epic_url: str = ""
     remaining: list[dict] = field(default_factory=list)
     linked_prs: list[dict] = field(default_factory=list)
+
+
+def _work_item_url(item: dict) -> str:
+    """Build a web URL for a work item from its API URL."""
+    api_url = item.get("url", "")
+    if api_url and "/_apis/wit/workItems/" in api_url:
+        return api_url.split("/_apis/wit/workItems/")[0] + f"/_workitems/edit/{item.get('id', '')}"
+    return ""
 
 
 def _get_field(item: dict, name: str, default=""):
@@ -183,6 +192,7 @@ async def get_epic_progress(
                     "title": _get_field(child, "System.Title"),
                     "state": _get_field(child, "System.State"),
                     "assignee": _get_assignee(child),
+                    "url": _work_item_url(child),
                 })
             else:
                 new_count += 1
@@ -191,6 +201,7 @@ async def get_epic_progress(
                     "title": _get_field(child, "System.Title"),
                     "state": _get_field(child, "System.State"),
                     "assignee": _get_assignee(child),
+                    "url": _work_item_url(child),
                 })
 
         # Match PRs to this Epic's children
@@ -210,6 +221,7 @@ async def get_epic_progress(
             done_items=done,
             in_progress_items=in_progress,
             new_items=new_count,
+            epic_url=_work_item_url(epic_item),
             remaining=remaining,
             linked_prs=linked,
         ))
