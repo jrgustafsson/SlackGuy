@@ -31,10 +31,18 @@ async def answer_question(
     channel_id: str | None = None,
     with_sources: bool = False,
     num_results: int = 10,
+    thread_context: str | None = None,
 ) -> str:
     start = time.monotonic()
 
-    results = await graphiti_search(question, num_results=num_results)
+    # When we have thread context, also search using it for better retrieval
+    search_query = question
+    if thread_context:
+        # Use last few lines of conversation for richer search
+        recent_lines = thread_context.strip().split("\n")[-3:]
+        search_query = " ".join(recent_lines) + " " + question
+
+    results = await graphiti_search(search_query, num_results=num_results)
 
     if not results:
         answer = "I don't have any knowledge about that yet. Try adding some learnings first!"
@@ -49,8 +57,16 @@ async def answer_question(
     if source_links:
         context += "\n\nSources:\n" + source_links
 
+    # Build the prompt with optional thread conversation context
+    prompt_question = question
+    if thread_context:
+        prompt_question = (
+            f"Prior conversation:\n{thread_context}\n\n"
+            f"Current question: {question}"
+        )
+
     answer = await achat(
-        SYNTHESIS_WITH_SOURCES_PROMPT.format(context=context, question=question),
+        SYNTHESIS_WITH_SOURCES_PROMPT.format(context=context, question=prompt_question),
         system=SYNTHESIS_SYSTEM,
         model=settings.synthesis_model,
         max_tokens=1500,

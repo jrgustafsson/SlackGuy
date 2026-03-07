@@ -94,6 +94,113 @@ def _run_async(coro):
     return run_async(coro)
 
 
+def _should_reply_in_thread(event: dict, client) -> bool:
+    """Check if the bot should reply to a thread message without @mention.
+
+    Returns True when:
+    - The bot has previously replied in the thread
+    - At most 1 human user (besides the bot) has posted, so the conversation
+      is still 1-on-1 with the bot. If a second human joins, the bot stays quiet.
+    """
+    channel = event.get("channel", "")
+    thread_ts = event.get("thread_ts", "")
+    if not channel or not thread_ts:
+        return False
+
+    # Skip messages that already @mention the bot (handled by app_mention)
+    raw_text = event.get("text", "")
+    if BOT_MENTION_RE.search(raw_text):
+        return False
+
+    try:
+        result = client.conversations_replies(
+            channel=channel, ts=thread_ts, limit=50
+        )
+        messages = result.get("messages", [])
+    except Exception:
+        logger.debug("Could not fetch thread replies for continuation check")
+        return False
+
+    bot_id = slack_app_module.bot_user_id
+    bot_participated = False
+    human_users: set[str] = set()
+
+    for msg in messages:
+        # Bot messages have bot_id or come from the bot user
+        if msg.get("bot_id") or msg.get("user") == bot_id:
+            bot_participated = True
+        elif not msg.get("subtype"):
+            user = msg.get("user", "")
+            if user:
+                human_users.add(user)
+
+    if not bot_participated:
+        return False
+
+    # More than 1 human in the thread → 3-way conversation, stay quiet
+    if len(human_users) > 1:
+        logger.info(
+            "Thread %s has %d human users — skipping auto-reply",
+            thread_ts, len(human_users),
+        )
+        return False
+
+    return True
+
+
+def _get_thread_context(event: dict, client) -> str | None:
+    """Fetch prior thread messages to build conversation context for the LLM.
+
+    Returns a formatted string of the conversation history, or None if not in a thread.
+    """
+    channel = event.get("channel", "")
+    thread_ts = event.get("thread_ts")
+    current_ts = event.get("ts")
+    if not channel or not thread_ts:
+        return None
+
+    try:
+        result = client.conversations_replies(
+            channel=channel, ts=thread_ts, limit=20
+        )
+        messages = result.get("messages", [])
+    except Exception:
+        logger.debug("Could not fetch thread for context")
+        return None
+
+    bot_id = slack_app_module.bot_user_id
+    lines = []
+    for msg in messages:
+        # Skip the current message (we already have it)
+        if msg.get("ts") == current_ts:
+            continue
+        if msg.get("subtype"):
+            continue
+
+        text = (msg.get("text") or "").strip()
+        if not text:
+            continue
+
+        # Clean bot mentions from text
+        text = BOT_MENTION_RE.sub("", text).strip()
+        if not text:
+            continue
+
+        if msg.get("bot_id") or msg.get("user") == bot_id:
+            lines.append(f"Bot: {text}")
+        else:
+            lines.append(f"User: {text}")
+
+    if not lines:
+        return None
+
+    # Cap context to avoid blowing up prompt size
+    context = "\n".join(lines)
+    if len(context) > 4000:
+        context = context[-4000:]
+    return context
+
+
 def register_handlers(app: App):
     @app.event("app_mention")
     def handle_mention(event, say, client):
@@ -104,6 +211,13 @@ def register_handlers(app: App):
         if event.get("channel_type") == "im":
             _handle_message(event, say, client, scope="private")
             return
+
+        # Thread continuation — respond without @mention if the bot
+        # already participated and the conversation is 1-on-1 with the user
+        if event.get("thread_ts") and not event.get("bot_id") and not event.get("subtype"):
+            if _should_reply_in_thread(event, client):
+                _handle_message(event, say, client, scope="global")
+                return
 
         # Passive channel listening — silently ingest if enabled
         if event.get("channel_type") in ("channel", "group", None):
@@ -211,7 +325,7 @@ def _handle_message(event: dict, say, client, scope: str):
                 say(text="No external databases configured, or database name not found.", thread_ts=thread_ts)
 
         elif intent == "QUESTION":
-            _handle_question(text, user_id, channel_id, say, thread_ts)
+            _handle_question(text, user_id, channel_id, say, thread_ts, event, client)
 
         else:
             # Default: treat as a learning (LEARNING, UNKNOWN, or anything else)
@@ -287,7 +401,12 @@ def _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts, c
     _say_blocks(say, learning_confirmation(learning, summary), thread_ts, f"Learned: {summary}")
 
 
-def _handle_question(text, user_id, channel_id, say, thread_ts):
+def _handle_question(text, user_id, channel_id, say, thread_ts, event=None, client=None):
+    # Build thread conversation context if we're in a thread
+    thread_context = None
+    if event and client and event.get("thread_ts"):
+        thread_context = _get_thread_context(event, client)
+
     # Check for relationship query
     connect_match = CONNECT_RE.search(text)
     if connect_match:
@@ -328,6 +447,7 @@ def _handle_question(text, user_id, channel_id, say, thread_ts):
             user_id=user_id,
             channel_id=channel_id,
             with_sources=with_sources,
+            thread_context=thread_context,
         )
     )
     _say_blocks(say, answer_blocks(answer), thread_ts, answer)
