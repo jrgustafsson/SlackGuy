@@ -215,6 +215,30 @@ LEARNING_META_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Keywords that suggest the message could be a command, not a pure question.
+# When these appear in a message that also matches QUESTION_RE, we skip the
+# question shortcut and let the LLM classify it properly.
+_COMMAND_KEYWORD_RE = re.compile(
+    r"\b("
+    r"goal|goals|epic|epics|sprint\s+(progress|status|goals?)"
+    r"|digest|briefing|weekly\s+(summary|briefing|digest)"
+    r"|action\s*points?|extract\s+actions?"
+    r"|catch\s*(me\s+)?up"
+    r"|listen\s+here|stop\s+listening"
+    r"|remind\s+me"
+    r"|learn\s+(from\s+)?(this\s+)?thread"
+    r"|export"
+    r"|create\s+(task|bug|issue|user\s*story|feature)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_command(text: str) -> bool:
+    """Check if a message contains keywords suggesting it's a command, not a question."""
+    return bool(_COMMAND_KEYWORD_RE.search(text))
+
+
 def strip_learning_meta(message: str) -> str:
     """Remove trailing meta-instruction from a learning message."""
     return LEARNING_META_RE.sub("", message).strip()
@@ -240,10 +264,12 @@ def classify_intent(message: str) -> str:
         logger.info("Intent: LEARNING (meta-instruction detected) for: %s", cleaned[:80])
         return "LEARNING"
 
-    # Fast question detection — avoids LLM call for obvious retrieval requests
+    # Fast question detection — avoids LLM call for obvious retrieval requests.
+    # Skip if the message looks like it could be a command (let the LLM decide).
     if QUESTION_RE.match(cleaned) or QUESTION_MARK_RE.search(cleaned):
-        logger.info("Intent: QUESTION (regex shortcut) for: %s", cleaned[:80])
-        return "QUESTION"
+        if not _looks_like_command(cleaned):
+            logger.info("Intent: QUESTION (regex shortcut) for: %s", cleaned[:80])
+            return "QUESTION"
 
     result = chat(
         INTENT_PROMPT.format(message=message),

@@ -15,6 +15,12 @@ DEVOPS_VSSPS = "https://vssps.dev.azure.com"
 DEVOPS_RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798"
 API_VERSION = "7.1"
 
+_WI_FIELDS = (
+    "System.Title,System.State,System.AssignedTo,"
+    "System.WorkItemType,System.CreatedDate,System.ChangedDate,"
+    "System.Tags,System.IterationPath,System.Parent"
+)
+
 
 class DevOpsClient:
     def __init__(self, config: DevOpsConfig):
@@ -88,17 +94,16 @@ class DevOpsClient:
 
         # Fetch full details in batches of 200
         items = []
+        base_url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/wit/workitems"
+        )
         for i in range(0, len(ids), 200):
             batch = ids[i : i + 200]
             ids_str = ",".join(str(x) for x in batch)
-            details_url = (
-                f"{DEVOPS_BASE}/{self.config.organization}/{project}"
-                f"/_apis/wit/workitems?ids={ids_str}"
-                f"&fields=System.Title,System.State,System.AssignedTo,"
-                f"System.WorkItemType,System.CreatedDate,System.ChangedDate,"
-                f"System.Tags,System.IterationPath,System.Parent"
+            data = await self._get(
+                base_url, params={"ids": ids_str, "fields": _WI_FIELDS}
             )
-            data = await self._get(details_url)
             items.extend(data.get("value", []))
 
         return items
@@ -184,18 +189,17 @@ class DevOpsClient:
         """Batch-fetch work items by ID."""
         if not ids:
             return []
+        base_url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/wit/workitems"
+        )
         items = []
         for i in range(0, len(ids), 200):
             batch = ids[i : i + 200]
             ids_str = ",".join(str(x) for x in batch)
-            url = (
-                f"{DEVOPS_BASE}/{self.config.organization}/{project}"
-                f"/_apis/wit/workitems?ids={ids_str}"
-                f"&fields=System.Title,System.State,System.AssignedTo,"
-                f"System.WorkItemType,System.CreatedDate,System.ChangedDate,"
-                f"System.Tags,System.IterationPath,System.Parent"
+            data = await self._get(
+                base_url, params={"ids": ids_str, "fields": _WI_FIELDS}
             )
-            data = await self._get(url)
             items.extend(data.get("value", []))
         return items
 
