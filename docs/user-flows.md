@@ -416,14 +416,20 @@ Bot: There are 3 open pull requests across Oxiom and Tracker:
 
 Queries support filtering by person name and/or project (using real names or aliases):
 ```
-User: @KnowledgeBot Which open PRs does Johan have?
-Bot: Johan has 2 open pull requests:
+User: @KnowledgeBot Which PRs does Johan have in Oxiom?
+Bot: Johan has 2 open pull requests in Oxiom:
      ...
 
-User: @KnowledgeBot What tasks are assigned to Alice in Oxiom?
+User: @KnowledgeBot Which remaining tasks does Alice have in Oxiom?
 Bot: Alice has 3 active tasks in Oxiom (globalConnectivity):
      ...
+
+User: @KnowledgeBot What tasks are assigned to Alice?
+Bot: Alice has 5 open work items across all projects:
+     ...
 ```
+
+Supported person phrasings: `does X have`, `assigned to X`, `X's tasks`, `by X`, `for X`.
 
 ### Create work items
 

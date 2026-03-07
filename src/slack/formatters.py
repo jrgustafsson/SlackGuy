@@ -227,9 +227,8 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                 "text": (
                     "*:rocket: Azure DevOps*\n"
                     "Ask about work items, PRs, and pipelines — queries all projects:\n"
-                    f"• `{mention} What are the open PRs?`\n"
-                    f"• `{mention} Which PRs does Johan have?` — filter by person\n"
-                    f"• `{mention} What PRs in Oxiom?` — filter by project (alias or real name)\n"
+                    f"• `{mention} Which PRs does Johan have in Oxiom?` — filter by person and project\n"
+                    f"• `{mention} Which remaining tasks does Alice have in Oxiom?`\n"
                     f"• `{mention} Any failed pipelines?`\n"
                     f"• `{mention} What's in the current sprint?`\n"
                     f"• `{mention} open prs` or `{mention} pr status Oxiom` — quick PR overview with links\n"
