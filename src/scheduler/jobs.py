@@ -79,14 +79,14 @@ def start_scheduler() -> BackgroundScheduler:
         scheduler.add_job(
             pr_review_nudge,
             "cron",
-            day_of_week="mon-fri",
+            day_of_week=settings.pr_nudge_day,
             hour=settings.pr_nudge_hour,
             minute=settings.pr_nudge_minute,
             id="pr_review_nudge",
         )
         logger.info(
-            "PR review nudge scheduled: mon-fri at %02d:%02d for %s",
-            settings.pr_nudge_hour, settings.pr_nudge_minute,
+            "PR review nudge scheduled: %s at %02d:%02d for %s",
+            settings.pr_nudge_day, settings.pr_nudge_hour, settings.pr_nudge_minute,
             list(project_channels.keys()),
         )
 

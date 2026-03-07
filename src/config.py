@@ -42,7 +42,8 @@ class Settings(BaseSettings):
     digest_cron_hour: int = 9
     # Per-project digests: "Oxiom:C0123ABC,Cloo:C0456DEF"
     digest_project_channels: str = ""
-    # PR review nudge schedule (weekdays)
+    # PR review nudge schedule
+    pr_nudge_day: str = "mon-fri"
     pr_nudge_hour: int = 10
     pr_nudge_minute: int = 30
     pr_nudge_min_age_hours: int = 48
