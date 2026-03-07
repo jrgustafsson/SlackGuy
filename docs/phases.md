@@ -97,3 +97,6 @@
 - [x] Markdown-to-Slack formatting (bold, headers, code blocks converted to mrkdwn)
 - [x] Long message splitting (3000-char block limit, 50-block message limit)
 - [x] Configurable PR nudge schedule (`PR_NUDGE_DAY` env var with APScheduler syntax)
+- [x] Multi-team sprint board support (discover iterations across all teams per project)
+- [x] Fix work item API params (httpx query string handling)
+- [x] Robust intent defaults (empty LLM → QUESTION, not LEARNING)

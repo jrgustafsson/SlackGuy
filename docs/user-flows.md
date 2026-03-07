@@ -257,10 +257,11 @@ Bot: Goal Progress (2 Epics)
 Also triggered by: `epic status`, `sprint progress`, `sprint status`, `how are we tracking on goals?`.
 
 **How it works:**
-1. Fetches all work items in the current sprint (including done/closed)
-2. Walks up parent chains to find ancestor Epics (up to 5 levels)
-3. Groups sprint items under their Epic and counts completion
-4. Finds recently merged PRs linked to sprint work items
+1. Discovers current iterations across all teams in the project (supports multiple sprint boards)
+2. Fetches all work items in those iterations (including done/closed)
+3. Walks up parent chains to find ancestor Epics (up to 5 levels)
+4. Groups sprint items under their Epic and counts completion
+5. Finds recently merged PRs linked to sprint work items
 5. Generates an LLM summary of overall sprint health
 6. Goal progress is also included in weekly digests
 

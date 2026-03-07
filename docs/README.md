@@ -46,7 +46,7 @@ pytest
 - **Full CRUD** — list, search, update, and delete learnings
 - **Stats, sources & export** — knowledge base metrics, synced document overview, and JSON export
 - **Weekly progress briefing** — automatic summary combining merged PRs, new learnings, and sprint goal progress, grouped by project
-- **Goal / Epic progress** — track sprint progress against Azure DevOps Epics with completion %, remaining items, and linked PRs
+- **Goal / Epic progress** — track sprint progress against Azure DevOps Epics (supports multiple sprint boards/teams per project)
 - **Per-project digests** — send separate briefings per project to different Slack channels via `DIGEST_PROJECT_CHANNELS`
 - **PR review nudges** — daily open PR reminders posted to project channels on weekdays (uses `DIGEST_PROJECT_CHANNELS`)
 - **Private notes** — DM the bot for learnings only you can query
