@@ -9,7 +9,9 @@ from src.db.models import Base
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.sync_database_url)
 
-if config.config_file_name is not None:
+# Skip logging reconfiguration when called programmatically from the app
+# (fileConfig replaces root logger handlers, killing our app logging setup)
+if not config.attributes.get("skip_logging_config") and config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata

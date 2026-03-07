@@ -27,6 +27,8 @@ def _run_migrations():
 
         alembic_cfg = Config("alembic.ini")
         alembic_cfg.set_main_option("sqlalchemy.url", settings.sync_database_url)
+        # Tell env.py to skip fileConfig (which would replace our root logger)
+        alembic_cfg.attributes["skip_logging_config"] = True
         command.upgrade(alembic_cfg, "head")
         logger.info("Alembic migrations applied successfully.")
     except Exception:
