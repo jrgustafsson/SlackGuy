@@ -1,8 +1,6 @@
 import logging
 import time
 import uuid
-from datetime import datetime, timezone
-
 from src.config import settings
 from sqlalchemy import select
 
@@ -46,16 +44,13 @@ async def answer_question(
     results = _deduplicate(results)
     context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
 
-    # Always look for connector source links (SharePoint, DevOps Wiki);
-    # also include Slack message links when the user explicitly asks "with sources"
-    source_links = await _find_source_links(question, connector_only=not with_sources)
+    # Always include source links so users can verify and trace information
+    source_links = await _find_source_links(question)
     if source_links:
-        context += "\n\nSource documents:\n" + source_links
+        context += "\n\nSources:\n" + source_links
 
-    use_sources_prompt = with_sources or bool(source_links)
-    prompt_template = SYNTHESIS_WITH_SOURCES_PROMPT if use_sources_prompt else SYNTHESIS_PROMPT
     answer = await achat(
-        prompt_template.format(context=context, question=question),
+        SYNTHESIS_WITH_SOURCES_PROMPT.format(context=context, question=question),
         system=SYNTHESIS_SYSTEM,
         model=settings.synthesis_model,
         max_tokens=1500,
@@ -311,7 +306,10 @@ async def _find_source_links(
             else:
                 link = f"<{lr.source_url}|View message>"
                 badge = ":speech_balloon:"
-            lines.append(f"- {badge} {link}")
+            date_str = ""
+            if hasattr(lr, "created_at") and lr.created_at:
+                date_str = f" ({lr.created_at.strftime('%Y-%m-%d')})"
+            lines.append(f"- {badge} {link}{date_str}")
         return "\n".join(lines)
     except Exception:
         logger.exception("Failed to find source links")
