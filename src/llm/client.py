@@ -104,6 +104,7 @@ def chat(
     stop_sequences: list[str] | None = None,
 ) -> str:
     resolved_model = model or settings.synthesis_model
+    logger.info("chat() model=%s, prompt_len=%d", resolved_model, len(prompt))
     if _is_gemini(resolved_model):
         return _gemini_chat_sync(prompt, system, resolved_model, max_tokens, temperature, stop_sequences)
 
@@ -195,6 +196,7 @@ async def achat(
     import asyncio
 
     resolved_model = model or settings.synthesis_model
+    logger.info("achat() model=%s, prompt_len=%d", resolved_model, len(prompt))
     if _is_gemini(resolved_model):
         return await _gemini_achat(prompt, system, resolved_model, max_tokens, temperature)
 

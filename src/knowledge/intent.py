@@ -48,6 +48,7 @@ def classify_intent(message: str) -> str:
 
     for pattern, cmd in COMMAND_PATTERNS:
         if re.match(pattern, cleaned):
+            logger.info("Intent: COMMAND:%s (regex match: %s) for: %s", cmd, pattern, cleaned[:80])
             return f"COMMAND:{cmd}"
 
     result = chat(
@@ -62,6 +63,8 @@ def classify_intent(message: str) -> str:
     # LLM should only return LEARNING or QUESTION; commands are regex-only.
     # Check for QUESTION anywhere in response to handle verbose models.
     if "QUESTION" in result:
+        logger.info("Intent: QUESTION (LLM raw=%r) for: %s", result, cleaned[:80])
         return "QUESTION"
 
+    logger.info("Intent: LEARNING (LLM raw=%r) for: %s", result, cleaned[:80])
     return "LEARNING"

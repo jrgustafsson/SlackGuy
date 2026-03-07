@@ -57,6 +57,12 @@ async def _reload_reminders():
 
 def main():
     logger.info("Starting KnowledgeBase bot...")
+    logger.info(
+        "LLM models — intent: %s, extraction: %s, synthesis: %s, sql: %s",
+        settings.intent_model, settings.extraction_model,
+        settings.synthesis_model, settings.sql_model,
+    )
+    logger.info("Embedding model: %s", settings.embedding_model)
 
     # Start the shared async event loop and run init on it
     get_loop()
