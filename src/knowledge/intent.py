@@ -35,6 +35,23 @@ THANKS_RE = re.compile(
     r"^(thanks?|thank\s+you|tack|cheers|thx|ty)[\s!.,]*$",
     re.IGNORECASE,
 )
+# Patterns that are clearly questions / retrieval requests (skip LLM)
+QUESTION_RE = re.compile(
+    r"^("
+    r"(what|who|where|when|why|how|which|is|are|do|does|did|can|could|will|would|should|has|have)\s+"
+    r"|tell\s+me\s+(about|more)\s+"
+    r"|show\s+me\s+"
+    r"|describe\s+"
+    r"|explain\s+"
+    r"|any\s+(info|information|details|knowledge)\s+(on|about)\s+"
+    r"|what('s|s|\s+is)\s+"
+    r"|summarize\s+"
+    r"|summary\s+of\s+"
+    r")",
+    re.IGNORECASE,
+)
+# Also treat messages ending with ? as questions
+QUESTION_MARK_RE = re.compile(r"\?\s*$")
 
 
 def classify_intent(message: str) -> str:
@@ -50,6 +67,11 @@ def classify_intent(message: str) -> str:
         if re.match(pattern, cleaned):
             logger.info("Intent: COMMAND:%s (regex match: %s) for: %s", cmd, pattern, cleaned[:80])
             return f"COMMAND:{cmd}"
+
+    # Fast question detection — avoids LLM call for obvious retrieval requests
+    if QUESTION_RE.match(cleaned) or QUESTION_MARK_RE.search(cleaned):
+        logger.info("Intent: QUESTION (regex shortcut) for: %s", cleaned[:80])
+        return "QUESTION"
 
     result = chat(
         INTENT_PROMPT.format(message=message),
