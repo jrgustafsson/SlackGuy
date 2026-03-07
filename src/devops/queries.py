@@ -11,35 +11,38 @@ logger = logging.getLogger(__name__)
 # Keyword patterns for routing questions to specific DevOps queries
 PATTERNS = {
     "failed_pipelines": re.compile(
-        r"(fail|broken|red|error).*(pipeline|build|ci|cd|deploy)", re.IGNORECASE
+        r"(fail|broken|red|error).*(pipelines?|builds?|ci|cd|deploy)", re.IGNORECASE
     ),
     "running_pipelines": re.compile(
-        r"(running|in.?progress|active|current).*(pipeline|build|ci|cd|deploy)", re.IGNORECASE
+        r"(running|in.?progress|active|current).*(pipelines?|builds?|ci|cd|deploy)", re.IGNORECASE
     ),
     "open_prs": re.compile(
-        r"(open|active|pending|review).*(pr|pull.?request|merge.?request)", re.IGNORECASE
+        r"(open|active|pending|review).*(prs?|pull.?requests?|merge.?requests?)", re.IGNORECASE
     ),
     "sprint_items": re.compile(
-        r"(sprint|iteration|current.?sprint)", re.IGNORECASE
+        r"(sprints?|iterations?|current.?sprint)", re.IGNORECASE
     ),
     "open_tasks": re.compile(
-        r"(open|active|pending|unresolved).*(task|work.?item|bug|issue|ticket|backlog)",
+        r"(open|active|pending|unresolved).*(tasks?|work.?items?|bugs?|issues?|tickets?|backlogs?)",
         re.IGNORECASE,
     ),
 }
 
 # General DevOps trigger — if none of the specific patterns match but the question
-# is clearly about DevOps topics
+# is clearly about DevOps topics. Uses \b...\b but allows trailing 's' for plurals.
 GENERAL_DEVOPS_RE = re.compile(
-    r"\b(devops|pipeline|build|deploy|release|pr|pull.?request|work.?item|sprint|"
-    r"backlog|task|bug|ci/?cd|azure.?devops|wiki)\b",
+    r"\b(devops|pipelines?|builds?|deploy(?:ment)?s?|releases?|prs?|pull.?requests?|"
+    r"work.?items?|sprints?|backlogs?|tasks?|bugs?|issues?|ci/?cd|azure.?devops|wikis?)\b",
     re.IGNORECASE,
 )
 
 
 def matches_devops(question: str) -> bool:
     """Return True if the question appears to be about Azure DevOps."""
-    return bool(GENERAL_DEVOPS_RE.search(question))
+    match = GENERAL_DEVOPS_RE.search(question)
+    if match:
+        logger.info("DevOps keyword match: '%s' in: %s", match.group(), question[:80])
+    return bool(match)
 
 
 def _detect_query_type(question: str) -> str:
