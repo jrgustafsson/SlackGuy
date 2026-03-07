@@ -25,7 +25,9 @@ PATTERNS = {
         r"(sprints?|iterations?|current.?sprint)", re.IGNORECASE
     ),
     "open_tasks": re.compile(
-        r"(open|active|pending|unresolved).*(tasks?|work.?items?|bugs?|issues?|tickets?|backlogs?)",
+        r"(open|active|pending|unresolved|remaining|assigned).*(tasks?|work.?items?|bugs?|issues?|tickets?|backlogs?)"
+        r"|tasks?\b.*\b(have|assigned|for)\b"
+        r"|work.?items?\b",
         re.IGNORECASE,
     ),
 }
@@ -166,6 +168,7 @@ def _extract_person(question: str) -> str | None:
         "the", "this", "that", "what", "which", "open", "active", "pending",
         "failed", "running", "current", "any", "all", "our", "my", "me",
         "some", "each", "every", "today", "now", "recently", "project",
+        "remaining", "unresolved", "assigned",
     }
     for pat in patterns:
         m = pat.search(question)
