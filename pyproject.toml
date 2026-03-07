@@ -13,6 +13,7 @@ dependencies = [
     "slack-sdk>=3.27",
     # LLM & Embeddings
     "anthropic>=0.39",
+    "google-genai>=1.0",
     "voyageai>=0.3",
     # Knowledge Graph
     "graphiti-core>=0.5",

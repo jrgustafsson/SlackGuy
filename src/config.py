@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     # Anthropic
     anthropic_api_key: str = ""
 
+    # Google Gemini (optional — enables gemini-* models for extraction/intent)
+    google_api_key: str = ""
+
     # Voyage AI
     voyage_api_key: str = ""
 
@@ -39,11 +42,13 @@ class Settings(BaseSettings):
     digest_cron_hour: int = 9
 
     # LLM model choices — tiered by task complexity:
-    #   Claude 3 Haiku:   intent classification, internal scoring (cheapest)
-    #   Claude 3.5 Haiku: entity extraction, SQL generation (mid-tier)
+    #   Gemini Flash:     entity extraction, internal scoring (cheapest, high volume)
+    #   Claude 3 Haiku:   intent classification (cheap, simple task)
+    #   Claude 3.5 Haiku: SQL generation (needs reasoning)
     #   Sonnet:           user-facing answers (highest quality)
+    # Any model prefixed with "gemini-" routes to Google, otherwise Anthropic.
     intent_model: str = "claude-3-haiku-20240307"
-    extraction_model: str = "claude-3-5-haiku-20241022"
+    extraction_model: str = "gemini-2.0-flash"
     synthesis_model: str = "claude-sonnet-4-20250514"
     sql_model: str = "claude-3-5-haiku-20241022"
 

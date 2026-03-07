@@ -5,7 +5,6 @@ from datetime import datetime, timezone
 from graphiti_core import Graphiti
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.embedder.voyage import VoyageAIEmbedder, VoyageAIEmbedderConfig
-from graphiti_core.llm_client.anthropic_client import AnthropicClient
 from graphiti_core.llm_client.config import LLMConfig
 from neo4j import AsyncGraphDatabase
 
@@ -49,14 +48,41 @@ async def init_graphiti() -> Graphiti:
         auth=(settings.neo4j_user, settings.neo4j_password),
     )
 
-    llm_client = AnthropicClient(
-        config=LLMConfig(
-            api_key=settings.anthropic_api_key,
-            model=settings.extraction_model,
-            small_model=settings.intent_model,
-        ),
-        cache=True,
-    )
+    # Pick the right LLM client based on the extraction model prefix
+    if settings.extraction_model.startswith("gemini-"):
+        from graphiti_core.llm_client.gemini_client import GeminiClient
+
+        llm_client = GeminiClient(
+            config=LLMConfig(
+                api_key=settings.google_api_key,
+                model=settings.extraction_model,
+                small_model=(
+                    settings.intent_model
+                    if settings.intent_model.startswith("gemini-")
+                    else "gemini-2.0-flash-lite"
+                ),
+            ),
+            cache=True,
+        )
+        logger.info(
+            "Graphiti using Gemini: model=%s, small_model=%s",
+            settings.extraction_model, llm_client.small_model,
+        )
+    else:
+        from graphiti_core.llm_client.anthropic_client import AnthropicClient
+
+        llm_client = AnthropicClient(
+            config=LLMConfig(
+                api_key=settings.anthropic_api_key,
+                model=settings.extraction_model,
+                small_model=settings.intent_model,
+            ),
+            cache=True,
+        )
+        logger.info(
+            "Graphiti using Anthropic: model=%s, small_model=%s",
+            settings.extraction_model, settings.intent_model,
+        )
     embedder = VoyageAIEmbedder(
         config=VoyageAIEmbedderConfig(
             api_key=settings.voyage_api_key,

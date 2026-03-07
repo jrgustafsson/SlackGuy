@@ -9,9 +9,14 @@ logger = logging.getLogger(__name__)
 
 _client: anthropic.Anthropic | None = None
 _async_client: anthropic.AsyncAnthropic | None = None
+_gemini_client = None  # Lazy-loaded google.genai.Client
 
 MAX_RETRIES = 6
 RETRY_DELAYS = [4, 8, 16, 32, 64, 120]  # seconds
+
+
+def _is_gemini(model: str | None) -> bool:
+    return bool(model and model.startswith("gemini-"))
 
 
 def get_client() -> anthropic.Anthropic:
@@ -28,6 +33,14 @@ def get_async_client() -> anthropic.AsyncAnthropic:
     return _async_client
 
 
+def _get_gemini_client():
+    global _gemini_client
+    if _gemini_client is None:
+        from google import genai
+        _gemini_client = genai.Client(api_key=settings.google_api_key)
+    return _gemini_client
+
+
 def _cacheable_system(system: str) -> list[dict]:
     """Wrap system prompt with cache_control for Anthropic prompt caching.
 
@@ -35,6 +48,39 @@ def _cacheable_system(system: str) -> list[dict]:
     auto-extended on each hit). First call pays a 25% write premium.
     """
     return [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+
+
+def _gemini_chat_sync(
+    prompt: str, system: str, model: str, max_tokens: int, temperature: float,
+) -> str:
+    """Synchronous Gemini chat via google-genai."""
+    from google.genai import types
+
+    client = _get_gemini_client()
+    contents = []
+    if system:
+        contents.append(types.Content(role="user", parts=[types.Part.from_text(text=f"[System] {system}")]))
+        contents.append(types.Content(role="model", parts=[types.Part.from_text(text="Understood.")]))
+    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=prompt)]))
+
+    for attempt in range(MAX_RETRIES):
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    temperature=temperature,
+                    max_output_tokens=max_tokens,
+                ),
+            )
+            return getattr(response, "text", "") or ""
+        except Exception as e:
+            if ("rate" in str(e).lower() or "429" in str(e) or "quota" in str(e).lower()) and attempt < MAX_RETRIES - 1:
+                delay = RETRY_DELAYS[attempt]
+                logger.warning("Gemini rate limited, retrying in %ds (attempt %d/%d)", delay, attempt + 1, MAX_RETRIES)
+                time.sleep(delay)
+            else:
+                raise
 
 
 def chat(
@@ -45,10 +91,14 @@ def chat(
     temperature: float = 0.3,
     stop_sequences: list[str] | None = None,
 ) -> str:
+    resolved_model = model or settings.synthesis_model
+    if _is_gemini(resolved_model):
+        return _gemini_chat_sync(prompt, system, resolved_model, max_tokens, temperature)
+
     client = get_client()
     messages = [{"role": "user", "content": prompt}]
     kwargs: dict = {
-        "model": model or settings.synthesis_model,
+        "model": resolved_model,
         "max_tokens": max_tokens,
         "messages": messages,
         "temperature": temperature,
@@ -84,6 +134,40 @@ def chat(
                 raise
 
 
+async def _gemini_achat(
+    prompt: str, system: str, model: str, max_tokens: int, temperature: float,
+) -> str:
+    """Async Gemini chat via google-genai."""
+    import asyncio
+    from google.genai import types
+
+    client = _get_gemini_client()
+    contents = []
+    if system:
+        contents.append(types.Content(role="user", parts=[types.Part.from_text(text=f"[System] {system}")]))
+        contents.append(types.Content(role="model", parts=[types.Part.from_text(text="Understood.")]))
+    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=prompt)]))
+
+    for attempt in range(MAX_RETRIES):
+        try:
+            response = await client.aio.models.generate_content(
+                model=model,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    temperature=temperature,
+                    max_output_tokens=max_tokens,
+                ),
+            )
+            return getattr(response, "text", "") or ""
+        except Exception as e:
+            if ("rate" in str(e).lower() or "429" in str(e) or "quota" in str(e).lower()) and attempt < MAX_RETRIES - 1:
+                delay = RETRY_DELAYS[attempt]
+                logger.warning("Gemini rate limited, retrying in %ds (attempt %d/%d)", delay, attempt + 1, MAX_RETRIES)
+                await asyncio.sleep(delay)
+            else:
+                raise
+
+
 async def achat(
     prompt: str,
     system: str = "",
@@ -93,10 +177,14 @@ async def achat(
 ) -> str:
     import asyncio
 
+    resolved_model = model or settings.synthesis_model
+    if _is_gemini(resolved_model):
+        return await _gemini_achat(prompt, system, resolved_model, max_tokens, temperature)
+
     client = get_async_client()
     messages = [{"role": "user", "content": prompt}]
     kwargs: dict = {
-        "model": model or settings.synthesis_model,
+        "model": resolved_model,
         "max_tokens": max_tokens,
         "messages": messages,
         "temperature": temperature,
