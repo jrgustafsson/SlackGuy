@@ -47,6 +47,7 @@ QUESTION_RE = re.compile(
     r"|what('s|s|\s+is)\s+"
     r"|summarize\s+"
     r"|summary\s+of\s+"
+    r"|(kb|knowledge)\s*:\s*"
     r")",
     re.IGNORECASE,
 )

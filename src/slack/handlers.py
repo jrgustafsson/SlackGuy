@@ -278,23 +278,33 @@ def _handle_question(text, user_id, channel_id, say, thread_ts):
         _say_blocks(say, answer_blocks(answer), thread_ts, answer)
         return
 
-    # Try external database routing
-    db_result = _try_db_question(text, user_id, channel_id, say, thread_ts)
-    if db_result:
-        return
+    # "kb:" prefix forces knowledge base search, skipping external DB/DevOps
+    force_kb = False
+    kb_text = text
+    kb_prefix_match = re.match(r"^(kb|knowledge)\s*:\s*(.+)$", text, re.IGNORECASE)
+    if kb_prefix_match:
+        force_kb = True
+        kb_text = kb_prefix_match.group(2).strip()
+        logger.info("Forced knowledge base search (kb: prefix)")
 
-    # Try Azure DevOps routing
-    devops_result = _try_devops_question(text, user_id, channel_id, say, thread_ts)
-    if devops_result:
-        return
+    if not force_kb:
+        # Try external database routing
+        db_result = _try_db_question(text, user_id, channel_id, say, thread_ts)
+        if db_result:
+            return
 
-    with_sources = "with sources" in text.lower()
-    cleaned = text.lower().replace("with sources", "").strip()
+        # Try Azure DevOps routing
+        devops_result = _try_devops_question(text, user_id, channel_id, say, thread_ts)
+        if devops_result:
+            return
+
+    with_sources = "with sources" in kb_text.lower()
+    cleaned = kb_text.lower().replace("with sources", "").strip()
 
     say(text=":mag: Searching the knowledge base...", thread_ts=thread_ts)
     answer = _run_async(
         answer_question(
-            question=cleaned if cleaned != text.lower() else text,
+            question=cleaned if cleaned != kb_text.lower() else kb_text,
             user_id=user_id,
             channel_id=channel_id,
             with_sources=with_sources,
@@ -392,6 +402,11 @@ def _try_db_question(text, user_id, channel_id, say, thread_ts) -> bool:
         else:
             _say_blocks(say, error_block(f"Database query failed: {result.error}"), thread_ts)
         return True
+
+    # If the DB returned 0 rows, fall through to knowledge base
+    if result.row_count == 0:
+        logger.info("External DB: 0 rows returned — falling through to knowledge base")
+        return False
 
     # Synthesize answer
     db_results_text = result.format_for_llm()
