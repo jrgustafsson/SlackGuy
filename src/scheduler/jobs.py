@@ -232,6 +232,12 @@ async def _generate_digest(project_filter: str | None = None) -> tuple[str, int,
     except Exception:
         logger.debug("Could not fetch goal progress for digest", exc_info=True)
 
+    # For per-project digests, skip if there's nothing project-specific
+    # (don't post unrelated global learnings to a project channel)
+    has_goals = goals_text != "No active sprint goals."
+    if project_filter and not has_prs and not has_goals:
+        return None
+
     # Cap input size to avoid huge prompts
     if len(pr_summary) > 15000:
         pr_summary = pr_summary[:15000] + "\n... (truncated)"
