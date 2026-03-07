@@ -1,6 +1,18 @@
+import re
 from datetime import datetime, timezone
 
 from src.db.models import Learning
+
+
+def _slack_format(text: str) -> str:
+    """Convert GitHub-flavored markdown to Slack mrkdwn format."""
+    # Strip language identifiers from fenced code blocks: ```python → ```
+    text = re.sub(r"```[a-zA-Z0-9_+-]+\s*\n", "```\n", text)
+    # Convert **bold** to *bold* (Slack uses single asterisks for bold)
+    text = re.sub(r"\*\*(.+?)\*\*", r"*\1*", text)
+    # Convert ### Header / ## Header / # Header to *Header* (bold line)
+    text = re.sub(r"^#{1,6}\s+(.+)$", r"*\1*", text, flags=re.MULTILINE)
+    return text
 
 
 def learning_confirmation(learning: Learning, summary: str) -> list[dict]:
@@ -340,6 +352,7 @@ def db_result_blocks(answer: str, db_name: str, row_count: int) -> list[dict]:
 
 def _split_text_blocks(text: str, max_chars: int = 2900) -> list[dict]:
     """Split long text into multiple Slack section blocks (max 3000 chars each)."""
+    text = _slack_format(text)
     blocks = []
     while text:
         if len(text) <= max_chars:
