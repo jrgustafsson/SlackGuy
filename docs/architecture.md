@@ -20,7 +20,7 @@ Slack Bolt App (Socket Mode)
     |       |       |       +-- 0 rows ----> Fall through to knowledge base
     |       |       +-- DevOps match ------> Azure DevOps API --> Synthesis --> Reply
     |       |       +-- No match ----------> Knowledge base search --> Synthesis --> Reply
-    |       +-- Command  --> CRUD / stats / sources / reminders --> PostgreSQL
+    |       +-- Command  --> CRUD / stats / sources / digest / create work item / reminders
     |
     +-- Document sync (SharePoint, DevOps wikis — periodic via APScheduler)
     +-- External DB connections (CRM, IoT, etc.)
@@ -36,8 +36,8 @@ KnowledgeBase uses a tiered model strategy to minimize cost while maintaining qu
 |------|---------------|----------|----------|
 | Intent classification | `gemini-2.5-flash` | Google | — |
 | Entity extraction (Graphiti) | `gemini-2.5-flash` | Google | — |
-| SQL generation | `claude-3-5-haiku` | Anthropic | Gemini on usage limit |
-| User-facing synthesis | `claude-sonnet-4` | Anthropic | Gemini on usage limit |
+| SQL generation | `claude-haiku-4-5` | Anthropic | Gemini on usage limit |
+| User-facing synthesis | `claude-sonnet-4-6` | Anthropic | Gemini on usage limit |
 
 All Anthropic calls automatically fall back to Gemini when API usage limits are hit. Model routing is based on the model name prefix: `gemini-*` routes to Google, everything else to Anthropic.
 
@@ -85,10 +85,18 @@ Models are configurable via env vars: `INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTH
 
 ### Document Sync (src/connectors/, src/devops/)
 - **SharePoint**: Periodic sync via Microsoft Graph API (Word, PDF, Excel, PowerPoint, plain text)
-- **Azure DevOps**: Live queries for work items/PRs/pipelines + periodic wiki page sync
+- **Azure DevOps**: Live queries for work items/PRs/pipelines + periodic wiki page sync + work item creation
+- **Project aliases**: Map friendly product names to DevOps project names (e.g. `Oxiom` → `globalConnectivity`). Resolved at boot from the API, case-insensitive matching throughout.
+- **Multi-project queries**: PRs, builds, and work items are fetched across all configured projects, with optional filtering by person name and project
 - **Change detection**: Content hash (SHA-256) to skip unchanged documents
 - **Rate limiting**: Exponential backoff with auth error abort
 - **Sync state**: `connector_documents` table tracks what's been synced
+
+### Weekly Progress Briefing (src/scheduler/jobs.py)
+- Combines merged PRs (past 7 days, all projects) with new learnings and entity discoveries
+- LLM synthesizes into a cohesive summary grouped by project (using display names from aliases)
+- Scheduled via `DIGEST_CHANNEL_ID` + `DIGEST_CRON_DAY` + `DIGEST_CRON_HOUR`
+- Can also be triggered manually with `@bot digest`
 
 ### Web Dashboard (src/web/)
 - FastAPI + Jinja2 + HTMX

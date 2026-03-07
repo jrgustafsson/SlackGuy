@@ -19,6 +19,9 @@ class DevOpsConfig:
     # Wiki sync
     sync_wikis: bool = False
     wiki_sync_interval_hours: int = 6
+    # Display name aliases: {"Oxiom": "globalConnectivity", "Tracker": "assetTracker"}
+    # Maps friendly/product names → Azure DevOps project names
+    project_aliases: dict[str, str] = field(default_factory=dict)
 
     @property
     def auth_method(self) -> str:
@@ -27,6 +30,26 @@ class DevOpsConfig:
         if self.tenant_id and self.client_id and self.client_secret:
             return "service_principal"
         return "none"
+
+    def display_name(self, project: str) -> str:
+        """Return the friendly alias for a project, or the project name itself."""
+        for alias, devops_name in self.project_aliases.items():
+            if devops_name.lower() == project.lower():
+                return alias
+        return project
+
+    def resolve_project(self, name: str) -> str | None:
+        """Resolve a user-typed name (alias or project) to the real DevOps project name."""
+        name_lower = name.lower()
+        # Check aliases first
+        for alias, devops_name in self.project_aliases.items():
+            if alias.lower() == name_lower:
+                return devops_name
+        # Check project names directly
+        for proj in self.projects:
+            if proj.lower() == name_lower:
+                return proj
+        return None
 
 
 def load_config() -> DevOpsConfig | None:
@@ -41,6 +64,17 @@ def load_config() -> DevOpsConfig | None:
     if not projects:
         return None
 
+    # Parse project aliases: "Oxiom:globalConnectivity,Tracker:assetTracker"
+    aliases_raw = os.environ.get("AZURE_DEVOPS_PROJECT_ALIASES", "")
+    aliases: dict[str, str] = {}
+    for pair in aliases_raw.split(","):
+        pair = pair.strip()
+        if ":" in pair:
+            alias, devops_name = pair.split(":", 1)
+            alias, devops_name = alias.strip(), devops_name.strip()
+            if alias and devops_name:
+                aliases[alias] = devops_name
+
     config = DevOpsConfig(
         organization=org,
         projects=projects,
@@ -52,6 +86,7 @@ def load_config() -> DevOpsConfig | None:
         wiki_sync_interval_hours=int(
             os.environ.get("AZURE_DEVOPS_WIKI_SYNC_INTERVAL_HOURS", "6")
         ),
+        project_aliases=aliases,
     )
 
     if config.auth_method == "none":
@@ -62,7 +97,8 @@ def load_config() -> DevOpsConfig | None:
         return None
 
     logger.info(
-        "Azure DevOps configured: org=%s, projects=%s, auth=%s, wikis=%s",
-        config.organization, config.projects, config.auth_method, config.sync_wikis,
+        "Azure DevOps configured: org=%s, projects=%s, aliases=%s, auth=%s, wikis=%s",
+        config.organization, config.projects, config.project_aliases or "none",
+        config.auth_method, config.sync_wikis,
     )
     return config

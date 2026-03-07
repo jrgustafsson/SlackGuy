@@ -49,8 +49,8 @@ class Settings(BaseSettings):
     # Any model prefixed with "gemini-" routes to Google, otherwise Anthropic.
     intent_model: str = "gemini-2.5-flash"
     extraction_model: str = "gemini-2.5-flash"
-    synthesis_model: str = "claude-sonnet-4-20250514"
-    sql_model: str = "claude-3-5-haiku-20241022"
+    synthesis_model: str = "claude-sonnet-4-6"
+    sql_model: str = "claude-haiku-4-5-20251001"
 
     # Embedding model
     embedding_model: str = "voyage-3"

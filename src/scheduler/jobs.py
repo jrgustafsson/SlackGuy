@@ -52,6 +52,46 @@ def weekly_digest():
         logger.exception("Failed to generate weekly digest")
 
 
+async def _fetch_weekly_prs() -> str:
+    """Fetch merged PRs from the past week across all DevOps projects."""
+    from src.devops import get_config
+    from src.devops.client import DevOpsClient
+
+    config = get_config()
+    if not config:
+        return "No Azure DevOps configured."
+
+    one_week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+    client = DevOpsClient(config)
+    try:
+        await client.authenticate()
+        lines = []
+        for project in config.projects:
+            prs = await client.get_completed_pull_requests(project, top=100)
+            # Filter to PRs closed within the last 7 days
+            recent = [
+                pr for pr in prs
+                if pr.get("closedDate", "") >= one_week_ago.strftime("%Y-%m-%dT%H:%M:%S")
+            ]
+            if not recent:
+                continue
+            display = config.display_name(project)
+            header = f"{display} ({project})" if display != project else project
+            lines.append(f"*{header}* ({len(recent)} merged):")
+            for pr in recent:
+                title = pr.get("title", "Untitled")
+                author = pr.get("createdBy", {}).get("displayName", "?")
+                source = pr.get("sourceRefName", "").replace("refs/heads/", "")
+                target = pr.get("targetRefName", "").replace("refs/heads/", "")
+                lines.append(f"  - {title} by {author} [{source} → {target}]")
+        return "\n".join(lines) if lines else "No merged PRs this week."
+    except Exception:
+        logger.warning("Could not fetch DevOps PRs for digest", exc_info=True)
+        return "Could not fetch DevOps data."
+    finally:
+        await client.close()
+
+
 async def _weekly_digest_async():
     from slack_sdk import WebClient
     from sqlalchemy import select
@@ -66,8 +106,11 @@ async def _weekly_digest_async():
         )
         learnings = list(result.scalars().all())
 
-    if not learnings:
-        logger.info("No new learnings this week. Skipping digest.")
+    pr_summary = await _fetch_weekly_prs()
+    has_prs = not pr_summary.startswith("No ") and not pr_summary.startswith("Could not")
+
+    if not learnings and not has_prs:
+        logger.info("No new learnings or PRs this week. Skipping digest.")
         return
 
     entities = await get_recent_entities(days=7)
@@ -75,23 +118,27 @@ async def _weekly_digest_async():
 
     learnings_text = "\n".join(
         f"- [{lr.author_name or lr.author_id}]: {lr.original_text}" for lr in learnings
-    )
+    ) if learnings else "No new learnings this week."
 
     digest_text = chat(
         DIGEST_PROMPT.format(
+            pr_summary=pr_summary,
             count=len(learnings),
             learnings=learnings_text,
             entities=", ".join(entity_names) if entity_names else "none",
         ),
         system=DIGEST_SYSTEM,
         model=settings.synthesis_model,
-        max_tokens=2000,
+        max_tokens=2500,
     )
 
-    client = WebClient(token=settings.slack_bot_token)
-    client.chat_postMessage(
+    pr_count = pr_summary.count("  - ") if has_prs else 0
+    title = f"Weekly Progress ({len(learnings)} learnings, {pr_count} merged PRs)"
+
+    slack = WebClient(token=settings.slack_bot_token)
+    slack.chat_postMessage(
         channel=settings.digest_channel_id,
-        blocks=digest_blocks(digest_text, len(learnings)),
-        text=f"Weekly Knowledge Digest - {len(learnings)} new learnings",
+        blocks=digest_blocks(digest_text, len(learnings), pr_count),
+        text=title,
     )
     logger.info("Weekly digest posted to %s", settings.digest_channel_id)

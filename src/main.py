@@ -87,6 +87,32 @@ def main():
     from src.devops.config import load_config as load_devops_config
 
     devops_config = load_devops_config()
+    if devops_config:
+        # Resolve real project names from Azure DevOps API (case-correct)
+        from src.devops.client import DevOpsClient
+
+        try:
+            devops_client = DevOpsClient(devops_config)
+            run_async(devops_client.authenticate())
+            remote_projects = run_async(devops_client.list_projects())
+            run_async(devops_client.close())
+
+            remote_map = {p["name"].lower(): p["name"] for p in remote_projects}
+            resolved = []
+            for p in devops_config.projects:
+                real_name = remote_map.get(p.lower())
+                if real_name:
+                    resolved.append(real_name)
+                else:
+                    logger.warning("Azure DevOps project '%s' not found in org, skipping", p)
+            if resolved:
+                devops_config.projects = resolved
+            else:
+                logger.warning("No valid Azure DevOps projects found, disabling DevOps")
+                devops_config = None
+        except Exception:
+            logger.warning("Could not list Azure DevOps projects, using configured names as-is")
+
     set_devops_config(devops_config)
     if devops_config:
         logger.info(

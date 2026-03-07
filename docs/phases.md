@@ -66,3 +66,14 @@
 - [x] Automatic Gemini fallback when Anthropic usage limits are hit
 - [x] Improved intent classification (regex shortcuts for questions, rebalanced LLM prompt)
 - [x] Multi-instance support (`BOT_ENV_FILE`, `COMPOSE_PROJECT_NAME`)
+
+## Phase 7: DevOps Integration & Progress Briefing
+- [x] Multi-project DevOps queries (PRs, builds, work items across all projects)
+- [x] Person filtering in DevOps queries ("Which PRs does Johan have?")
+- [x] Project alias mapping (friendly names → DevOps project names via `AZURE_DEVOPS_PROJECT_ALIASES`)
+- [x] Project name validation at boot from Azure DevOps API (case-insensitive)
+- [x] Create work items from Slack (`create task/bug/issue/user story/feature`)
+- [x] Target specific projects in create commands (`create task in Oxiom: Title`)
+- [x] Weekly progress briefing combining merged PRs + learnings + entities
+- [x] Manual digest trigger (`@bot digest` / `weekly briefing`)
+- [x] Updated model defaults to Claude Haiku 4.5 and Sonnet 4.6

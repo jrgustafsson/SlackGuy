@@ -220,16 +220,17 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                 "type": "mrkdwn",
                 "text": (
                     "*:rocket: Azure DevOps*\n"
-                    "Ask about work items, PRs, and pipelines — I'll query DevOps live:\n"
+                    "Ask about work items, PRs, and pipelines — queries all projects:\n"
                     f"• `{mention} What are the open PRs?`\n"
+                    f"• `{mention} Which PRs does Johan have?` — filter by person\n"
+                    f"• `{mention} What PRs in Oxiom?` — filter by project (alias or real name)\n"
                     f"• `{mention} Any failed pipelines?`\n"
                     f"• `{mention} What's in the current sprint?`\n"
-                    f"• `{mention} Show open bugs`\n"
                     f"Create work items directly:\n"
                     f"• `{mention} create task: Fix sensor timeout in GW-04`\n"
-                    f"• `{mention} create bug: Login crashes on Safari`\n"
+                    f"• `{mention} create bug in Oxiom: Login crashes on Safari`\n"
                     "Supports: `task`, `bug`, `issue`, `user story`, `feature`.\n"
-                    "Add details on the next line for a description.\n"
+                    "Use `in <project>` to target a specific project (alias or real name).\n"
                 ),
             },
         },
@@ -251,9 +252,10 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
-                    "*:bar_chart: Stats & Export*\n"
+                    "*:bar_chart: Stats, Export & Briefing*\n"
                     f"• `{mention} stats` — total, weekly, and your personal count\n"
                     f"• `{mention} sources` — recently synced documents (SharePoint, Wiki, etc.)\n"
+                    f"• `{mention} digest` — generate a weekly progress briefing (merged PRs + learnings)\n"
                     f"• `{mention} export` — dump all learnings as JSON\n"
                 ),
             },
@@ -336,11 +338,17 @@ def db_result_blocks(answer: str, db_name: str, row_count: int) -> list[dict]:
     return blocks
 
 
-def digest_blocks(digest_text: str, count: int) -> list[dict]:
+def digest_blocks(digest_text: str, count: int, pr_count: int = 0) -> list[dict]:
+    parts = []
+    if count:
+        parts.append(f"{count} learnings")
+    if pr_count:
+        parts.append(f"{pr_count} merged PRs")
+    title = f"Weekly Progress ({', '.join(parts)})" if parts else "Weekly Progress"
     return [
         {
             "type": "header",
-            "text": {"type": "plain_text", "text": f"Weekly Knowledge Digest ({count} new learnings)"},
+            "text": {"type": "plain_text", "text": title},
         },
         {
             "type": "section",

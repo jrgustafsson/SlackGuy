@@ -17,7 +17,9 @@ PATTERNS = {
         r"(running|in.?progress|active|current).*(pipelines?|builds?|ci|cd|deploy)", re.IGNORECASE
     ),
     "open_prs": re.compile(
-        r"(open|active|pending|review).*(prs?|pull.?requests?|merge.?requests?)", re.IGNORECASE
+        r"(open|active|pending|review).*(prs?|pull.?requests?|merge.?requests?)"
+        r"|prs?\b|pull.?requests?\b|merge.?requests?\b",
+        re.IGNORECASE,
     ),
     "sprint_items": re.compile(
         r"(sprints?|iterations?|current.?sprint)", re.IGNORECASE
@@ -121,6 +123,67 @@ def _format_builds(builds: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _extract_person(question: str) -> str | None:
+    """Try to extract a person name from the question (e.g. 'Johan', 'does Alice have')."""
+    # Match patterns like "does Johan have", "by Johan", "Johan's PRs", "assigned to Johan"
+    patterns = [
+        re.compile(r"(?:does|did|has|have)\s+(\w+)\s+have", re.IGNORECASE),
+        re.compile(r"\bby\s+(\w+)", re.IGNORECASE),
+        re.compile(r"(\w+)'s\s+", re.IGNORECASE),
+        re.compile(r"assigned\s+to\s+(\w+)", re.IGNORECASE),
+        re.compile(r"for\s+(\w+)", re.IGNORECASE),
+    ]
+    # Words that are never person names
+    stop_words = {
+        "the", "this", "that", "what", "which", "open", "active", "pending",
+        "failed", "running", "current", "any", "all", "our", "my", "me",
+        "some", "each", "every", "today", "now", "recently", "project",
+    }
+    for pat in patterns:
+        m = pat.search(question)
+        if m:
+            name = m.group(1)
+            if name.lower() not in stop_words:
+                return name
+    return None
+
+
+def _resolve_projects(question: str, config: DevOpsConfig) -> list[str]:
+    """Return the list of projects to query — specific one if mentioned, else all.
+
+    Checks both alias names (e.g. 'Oxiom') and real DevOps project names.
+    """
+    q_lower = question.lower()
+    # Check aliases first (friendly product names)
+    for alias, devops_name in config.project_aliases.items():
+        if alias.lower() in q_lower:
+            # Verify the devops_name is in the configured projects
+            for proj in config.projects:
+                if proj.lower() == devops_name.lower():
+                    return [proj]
+    # Check project names directly
+    for proj in config.projects:
+        if proj.lower() in q_lower:
+            return [proj]
+    return config.projects
+
+
+def _filter_by_person(items: list[dict], person: str, name_fields: list[str]) -> list[dict]:
+    """Filter items where any of the name_fields contain the person (case-insensitive)."""
+    person_lower = person.lower()
+    filtered = []
+    for item in items:
+        for field in name_fields:
+            # Support nested dicts (e.g. item["createdBy"]["displayName"])
+            val = item
+            for part in field.split("."):
+                val = val.get(part, {}) if isinstance(val, dict) else {}
+            if isinstance(val, str) and person_lower in val.lower():
+                filtered.append(item)
+                break
+    return filtered
+
+
 async def query_devops(
     question: str, config: DevOpsConfig, client: DevOpsClient
 ) -> tuple[str, str]:
@@ -129,28 +192,45 @@ async def query_devops(
     Returns (formatted_results, query_type) for synthesis.
     """
     qtype = _detect_query_type(question)
-    project = config.projects[0]  # Use first project by default
+    projects = _resolve_projects(question, config)
+    person = _extract_person(question)
 
-    # Check if question mentions a specific project
-    for proj in config.projects:
-        if proj.lower() in question.lower():
-            project = proj
-            break
-
-    logger.info("DevOps query: type=%s, project=%s", qtype, project)
+    logger.info("DevOps query: type=%s, projects=%s, person=%s", qtype, projects, person)
 
     if qtype == "failed_pipelines":
-        builds = await client.get_failed_builds(project)
-        return _format_builds(builds), "failed pipelines"
+        all_builds = []
+        for proj in projects:
+            all_builds.extend(await client.get_failed_builds(proj))
+        if person:
+            all_builds = _filter_by_person(all_builds, person, ["requestedFor.displayName"])
+        return _format_builds(all_builds), "failed pipelines"
     elif qtype == "running_pipelines":
-        builds = await client.get_running_builds(project)
-        return _format_builds(builds), "running pipelines"
+        all_builds = []
+        for proj in projects:
+            all_builds.extend(await client.get_running_builds(proj))
+        if person:
+            all_builds = _filter_by_person(all_builds, person, ["requestedFor.displayName"])
+        return _format_builds(all_builds), "running pipelines"
     elif qtype == "open_prs":
-        prs = await client.get_pull_requests(project)
-        return _format_prs(prs), "open pull requests"
+        all_prs = []
+        for proj in projects:
+            all_prs.extend(await client.get_pull_requests(proj))
+        if person:
+            all_prs = _filter_by_person(
+                all_prs, person, ["createdBy.displayName"],
+            )
+        return _format_prs(all_prs), "open pull requests"
     elif qtype == "sprint_items":
-        items = await client.get_sprint_work_items(project)
-        return _format_work_items(items), "current sprint work items"
+        all_items = []
+        for proj in projects:
+            all_items.extend(await client.get_sprint_work_items(proj))
+        if person:
+            all_items = _filter_by_person(all_items, person, ["fields.System.AssignedTo.displayName"])
+        return _format_work_items(all_items), "current sprint work items"
     else:
-        items = await client.get_open_work_items(project)
-        return _format_work_items(items), "open work items"
+        all_items = []
+        for proj in projects:
+            all_items.extend(await client.get_open_work_items(proj))
+        if person:
+            all_items = _filter_by_person(all_items, person, ["fields.System.AssignedTo.displayName"])
+        return _format_work_items(all_items), "open work items"

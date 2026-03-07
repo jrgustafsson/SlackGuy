@@ -99,8 +99,8 @@ Socket Mode lets the bot connect over a WebSocket - no public URL or ngrok requi
 
 KnowledgeBase uses a tiered model strategy across two providers to minimize cost:
 - **Google Gemini 2.5 Flash** for intent classification and knowledge graph extraction (cheapest, high volume)
-- **Claude 3.5 Haiku** for SQL generation (~$0.80/M input tokens)
-- **Claude Sonnet** for user-facing answer synthesis and digests (~$3/M input tokens)
+- **Claude Haiku 4.5** for SQL generation (~$0.80/M input tokens)
+- **Claude Sonnet 4.6** for user-facing answer synthesis and progress briefings (~$3/M input tokens)
 - **Prompt caching** is enabled automatically for Anthropic — repeated system prompts cost 90% less on cache hits
 - **Automatic fallback** — if Anthropic usage limits are hit, calls fall back to Gemini automatically
 
@@ -216,7 +216,7 @@ docker compose logs -f bot
 You should see:
 ```
 bot-1  | INFO __main__: Starting KnowledgeBase bot...
-bot-1  | INFO __main__: LLM models — intent: gemini-2.5-flash, extraction: gemini-2.5-flash, synthesis: claude-sonnet-4-20250514, sql: claude-3-5-haiku-20241022
+bot-1  | INFO __main__: LLM models — intent: gemini-2.5-flash, extraction: gemini-2.5-flash, synthesis: claude-sonnet-4-6, sql: claude-haiku-4-5-20251001
 bot-1  | INFO __main__: Embedding model: voyage-3
 bot-1  | INFO __main__: Initializing database...
 bot-1  | INFO __main__: Initializing Graphiti knowledge graph...
@@ -535,9 +535,13 @@ If you already registered an Azure AD app for SharePoint, you can reuse it:
 
 ```dotenv
 AZURE_DEVOPS_ORG=myorg
-AZURE_DEVOPS_PROJECTS=MyProject,AnotherProject
+AZURE_DEVOPS_PROJECTS=globalConnectivity,assetTracker
 
-# Option A: PAT auth
+# Optional: friendly names for projects (case-insensitive matching)
+# Format: Alias:DevOpsProject,Alias2:DevOpsProject2
+AZURE_DEVOPS_PROJECT_ALIASES=Oxiom:globalConnectivity,Tracker:assetTracker
+
+# Option A: PAT auth (needs Work Items Read & Write for creating tasks)
 AZURE_DEVOPS_PAT=your-personal-access-token
 
 # Option B: Service principal auth (can reuse SharePoint app credentials)
@@ -549,6 +553,8 @@ AZURE_DEVOPS_PAT=your-personal-access-token
 # AZURE_DEVOPS_SYNC_WIKIS=true
 # AZURE_DEVOPS_WIKI_SYNC_INTERVAL_HOURS=6
 ```
+
+At startup, the bot validates project names against the Azure DevOps API and resolves them to their correct casing. Any casing in the env var works.
 
 Restart the bot after adding the env vars:
 
@@ -562,13 +568,17 @@ Once configured, the bot auto-detects DevOps questions by keyword and queries th
 
 | Example question | What it queries |
 |-----------------|-----------------|
-| `What are the open PRs?` | Active pull requests |
+| `What are the open PRs?` | Active pull requests (all projects) |
+| `Which PRs does Johan have?` | PRs filtered by person |
+| `What PRs in Oxiom?` | PRs in a specific project (alias or real name) |
 | `Any failed pipelines?` | Recent failed builds |
 | `What's running in CI?` | In-progress builds |
 | `What's in the current sprint?` | Current iteration work items |
 | `Show open bugs` | Open work items |
+| `create task: Fix the sensor` | Creates a Task in the default project |
+| `create bug in Oxiom: Login crash` | Creates a Bug in a specific project |
 
-Results include work item IDs, assignees, PR reviewers, branch names, and links back to Azure DevOps.
+Results include work item IDs, assignees, PR reviewers, branch names, and links back to Azure DevOps. Queries automatically span all configured projects unless a specific project is mentioned. Person names are extracted from the question for filtering.
 
 #### Wiki sync
 
@@ -700,9 +710,9 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `VOYAGE_API_KEY` | Yes | - | Voyage AI embeddings key |
 | `NEO4J_PASSWORD` | No | `changeme` | Neo4j database password |
 | `DB_PASSWORD` | No | `changeme` | PostgreSQL database password |
-| `DIGEST_CHANNEL_ID` | No | *(disabled)* | Slack channel for weekly digest |
-| `DIGEST_CRON_DAY` | No | `mon` | Day of week for digest |
-| `DIGEST_CRON_HOUR` | No | `9` | Hour (UTC) for digest |
+| `DIGEST_CHANNEL_ID` | No | *(disabled)* | Slack channel ID for weekly progress briefing (also triggerable via `@bot digest`) |
+| `DIGEST_CRON_DAY` | No | `mon` | Day of week for briefing |
+| `DIGEST_CRON_HOUR` | No | `9` | Hour (UTC) for briefing |
 | `COMPOSE_PROJECT_NAME` | No | *(directory name)* | Isolates multi-instance deployments |
 | `NEO4J_HTTP_PORT` | No | `7474` | Host port for Neo4j browser |
 | `NEO4J_BOLT_PORT` | No | `7687` | Host port for Neo4j bolt |
@@ -710,8 +720,8 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `WEB_PORT` | No | `8000` | Host port for web dashboard |
 | `INTENT_MODEL` | No | `gemini-2.5-flash` | Model for intent classification (Gemini — cheapest) |
 | `EXTRACTION_MODEL` | No | `gemini-2.5-flash` | Model for Graphiti entity extraction (Gemini — cheapest) |
-| `SYNTHESIS_MODEL` | No | `claude-sonnet-4-20250514` | Model for user-facing answer synthesis (Sonnet — highest quality) |
-| `SQL_MODEL` | No | `claude-3-5-haiku-20241022` | Model for SQL generation (Haiku — good reasoning, low cost) |
+| `SYNTHESIS_MODEL` | No | `claude-sonnet-4-6` | Model for user-facing answer synthesis (Sonnet 4.6 — highest quality) |
+| `SQL_MODEL` | No | `claude-haiku-4-5-20251001` | Model for SQL generation (Haiku 4.5 — good reasoning, low cost) |
 | `EXTERNAL_DB_CONFIG_PATH` | No | `external_databases.json` | Path to external DB config file |
 | `EXT_DB_<NAME>_URL` | No | - | Connection URL for each external database (use read-only users) |
 | `CONNECTOR_CONFIG_PATH` | No | `connectors.json` | Path to JSON connector config (alternative to env vars) |
@@ -723,8 +733,9 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `CONNECTOR_<NAME>_FOLDER_PATHS` | No | - | Comma-separated folder paths to crawl |
 | `CONNECTOR_<NAME>_SYNC_INTERVAL_HOURS` | No | `6` | Hours between sync runs |
 | `AZURE_DEVOPS_ORG` | No | - | Azure DevOps organization name |
-| `AZURE_DEVOPS_PROJECTS` | No | - | Comma-separated project names |
-| `AZURE_DEVOPS_PAT` | No | - | Personal Access Token (read-only: Work Items, Code, Build, Wiki) |
+| `AZURE_DEVOPS_PROJECTS` | No | - | Comma-separated project names (validated at boot) |
+| `AZURE_DEVOPS_PROJECT_ALIASES` | No | - | Friendly name mapping: `Oxiom:globalConnectivity,Tracker:assetTracker` |
+| `AZURE_DEVOPS_PAT` | No | - | Personal Access Token (Work Items Read & Write, Code, Build, Wiki) |
 | `AZURE_DEVOPS_TENANT_ID` | No | - | Azure AD tenant (service principal auth) |
 | `AZURE_DEVOPS_CLIENT_ID` | No | - | Azure AD client ID (service principal auth) |
 | `AZURE_DEVOPS_CLIENT_SECRET` | No | - | Azure AD client secret (service principal auth) |

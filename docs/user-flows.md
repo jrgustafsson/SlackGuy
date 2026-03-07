@@ -179,15 +179,35 @@ Bot: Got it! Learned: Budget for Project X... | Scope: private
 
 Private learnings are only queryable by you.
 
-## Weekly Digest
+## Weekly Progress Briefing
 
-Posted automatically (configurable day/time):
+Posted automatically (configurable day/time) or triggered manually with `@bot digest`:
 ```
-Bot (in #knowledge): Weekly Knowledge Digest (15 new learnings)
-  - Customer insights: 5 new learnings about Acme, Northwind...
-  - Device issues: 3 learnings about GW-04 firmware...
+Bot (in #knowledge): Weekly Progress (12 learnings, 8 merged PRs)
+
+  ## Oxiom (globalConnectivity)
+  - 5 PRs merged: sensor timeout fix, API pagination, login refactor...
+  - Key learnings: Acme switched to quarterly billing, MQTT reconnect strategy documented
+
+  ## Tracker (assetTracker)
+  - 3 PRs merged: battery alert threshold, GPS accuracy improvement...
+
+  ## Team Knowledge Highlights
+  - Customer insights: Northwind prefers PDF invoices
   - New entities discovered: Northwind, OTA v2.1, MQTT broker
 ```
+
+The briefing combines merged PRs from all Azure DevOps projects with new learnings and entity discoveries. Projects are displayed using their friendly alias names when configured.
+
+### Manual trigger
+```
+User: @KnowledgeBot digest
+Bot: [generating weekly briefing...]
+Bot: Weekly Progress (12 learnings, 8 merged PRs)
+     ...
+```
+
+Also triggered by: `weekly briefing`, `weekly summary`, `briefing`.
 
 ## Querying External Databases
 
@@ -227,13 +247,57 @@ Bot: 5 devices currently have battery below 20%:
 
 ## Azure DevOps
 
-Ask about work items, PRs, and pipelines:
+Ask about work items, PRs, and pipelines — across all configured projects:
 ```
 User: @KnowledgeBot What are the open PRs?
-Bot: There are 3 open pull requests:
+Bot: There are 3 open pull requests across Oxiom and Tracker:
      1. PR #142: Fix sensor timeout (by @alice, reviewers: @bob) — link
      ...
 ```
+
+### Filter by person or project
+
+Queries support filtering by person name and/or project (using real names or aliases):
+```
+User: @KnowledgeBot Which open PRs does Johan have?
+Bot: Johan has 2 open pull requests:
+     ...
+
+User: @KnowledgeBot What tasks are assigned to Alice in Oxiom?
+Bot: Alice has 3 active tasks in Oxiom (globalConnectivity):
+     ...
+```
+
+### Create work items
+
+Create tasks, bugs, and other work items directly from Slack:
+```
+User: @KnowledgeBot create task: Fix sensor timeout in GW-04
+Bot: :rocket: Creating Task in Oxiom (globalConnectivity)...
+Bot: Task #523 created in Oxiom (globalConnectivity)
+     Title: Fix sensor timeout in GW-04
+     Open in Azure DevOps (link)
+
+User: @KnowledgeBot create bug in Tracker: Login crashes on Safari
+Bot: :rocket: Creating Bug in Tracker (assetTracker)...
+Bot: Bug #524 created in Tracker (assetTracker)
+     ...
+```
+
+Supported types: `task`, `bug`, `issue`, `user story`, `feature`.
+Use `in <project>` to target a specific project (alias or real name). Defaults to the first configured project.
+Add a description on the next line after the title.
+
+### Project aliases
+
+Map friendly product names to internal Azure DevOps project names:
+```
+AZURE_DEVOPS_PROJECT_ALIASES=Oxiom:globalConnectivity,Tracker:assetTracker
+```
+
+Users can then say "Oxiom" instead of "globalConnectivity" in any query or command. Case-insensitive. Real project names are resolved from the API at boot, so any casing in the env var works.
+
+### Wiki sync
 
 Wiki pages (when sync is enabled) are searchable through regular knowledge base queries — no special syntax needed. Source citations show DevOps Wiki badges with links.
 

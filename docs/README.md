@@ -40,10 +40,11 @@ pytest
 - **Passive channel listening** — silently capture all messages in a channel (toggle per channel)
 - **Query external databases** — ask natural-language questions against live CRM/IoT databases (auto-falls back to knowledge base on 0 results)
 - **SharePoint integration** — periodically sync documents from SharePoint into the knowledge graph (supports Word, PDF, Excel, PowerPoint, and plain text)
-- **Azure DevOps integration** — query work items, PRs, and pipelines live; optionally sync wiki pages into the knowledge graph
+- **Azure DevOps integration** — query work items, PRs, and pipelines live; create tasks/bugs; filter by project and person; optionally sync wiki pages into the knowledge graph
+- **Project aliases** — map friendly product names to internal DevOps project names (e.g. Oxiom → globalConnectivity)
 - **Full CRUD** — list, search, update, and delete learnings
 - **Stats, sources & export** — knowledge base metrics, synced document overview, and JSON export
-- **Weekly digest** — automatic summary of new knowledge posted to a channel
+- **Weekly progress briefing** — automatic summary combining merged PRs and new learnings, grouped by project
 - **Private notes** — DM the bot for learnings only you can query
 - **Web dashboard** *(optional)* — browse, search, and manage knowledge from a browser
 
@@ -66,8 +67,11 @@ pytest
 | `@bot list learnings about "X"` | Searches learnings by topic |
 | `@bot update learning <id> "text"` | Updates a learning |
 | `@bot delete learning <id>` | Soft-deletes a learning |
+| `@bot create task: Title` | Creates a work item in Azure DevOps |
+| `@bot create bug in Oxiom: Title` | Creates a work item in a specific project (alias or real name) |
 | `@bot stats` | Shows total, weekly, and personal learning counts |
 | `@bot sources` | Shows recently synced documents (SharePoint, Wiki, etc.) |
+| `@bot digest` | Manually generates the weekly progress briefing |
 | `@bot export` | Exports all learnings as JSON |
 | `@bot help` | Shows the help message |
 | DM the bot | Same as above, but learnings are private |

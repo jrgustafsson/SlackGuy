@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 # Order matters: more specific patterns first
 COMMAND_PATTERNS = [
-    (r"^create\s+(task|bug|issue|user\s*story|feature)\s*:", "CREATE_DEVOPS"),
+    (r"^create\s+(task|bug|issue|user\s*story|feature)(\s+in\s+\S+)?\s*:", "CREATE_DEVOPS"),
     (r"^query\s+\w+\s*:", "QUERY_DB"),
     (r"^(update|edit)\s+learning\b", "UPDATE"),
     (r"^delete\s+learning\b", "DELETE"),
@@ -25,6 +25,7 @@ COMMAND_PATTERNS = [
     (r"^help$", "HELP"),  # Exact match only — "help me understand X" goes to LLM
     (r"^(stats|status|statistics|how many learnings)\b", "STATS"),
     (r"^(sources|synced\s+(files|documents|docs)|recent\s+(sources|documents|docs|files))\b", "SOURCES"),
+    (r"^(digest|weekly\s+(briefing|digest|summary|report)|briefing)\b", "DIGEST"),
 ]
 
 # Quick patterns that skip the LLM entirely

@@ -54,12 +54,13 @@ src/
     sync.py            # Sync orchestration with rate limiting
     scheduler.py       # APScheduler integration for periodic sync
   devops/
-    config.py          # Azure DevOps configuration
-    client.py          # DevOps REST API client
-    queries.py         # Live queries (work items, PRs, pipelines)
+    config.py          # Azure DevOps configuration + project aliases
+    client.py          # DevOps REST API client (queries, create work items)
+    queries.py         # Live queries (work items, PRs, pipelines) with person/project filtering
+    handler.py         # DevOps question handler with LLM synthesis
     wiki_sync.py       # Periodic wiki page sync with change detection
   scheduler/
-    jobs.py            # Weekly digest job
+    jobs.py            # Weekly progress briefing (merged PRs + learnings)
   external_db/
     config.py          # Load DB configs from JSON + env vars
     connections.py     # Async engine pool per external DB
@@ -86,6 +87,8 @@ src/
 - **kb: prefix**: Forces knowledge base search, bypassing external DB and DevOps routing.
 - **Source links**: All answers include source links with dates (Slack messages, SharePoint docs, DevOps wiki pages).
 - **Document sync**: SharePoint and DevOps wikis sync periodically via APScheduler. Content hash change detection, exponential backoff for rate limits, auth error abort. Sync state tracked in `connector_documents` table.
+- **Azure DevOps**: Multi-project queries (PRs, builds, work items), person filtering, work item creation. Project aliases map friendly names to DevOps names (`AZURE_DEVOPS_PROJECT_ALIASES=Oxiom:globalConnectivity`). Real project names validated at boot from the API.
+- **Weekly progress briefing**: Combines merged PRs (all projects) with new learnings. Scheduled or triggered manually via `@bot digest`. Uses display names from project aliases.
 
 ## Docker Compose
 

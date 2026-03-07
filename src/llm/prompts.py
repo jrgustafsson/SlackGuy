@@ -42,17 +42,26 @@ After your answer, include a "Sources" section listing the relevant source docum
 links from the context above. Keep the Slack link format exactly as-is (e.g. <url|title>).
 Only include sources that are actually relevant to your answer."""
 
-DIGEST_SYSTEM = """You are a team knowledge assistant creating a weekly digest.
-Summarize the new learnings added this week in a clear, organized format.
-Group related learnings together. Keep it concise but informative."""
+DIGEST_SYSTEM = """You are a team assistant creating a weekly progress briefing.
+Combine development activity (merged PRs) with new team knowledge into one cohesive summary.
+Structure the briefing by project/theme. Be concise and highlight accomplishments.
+Use bullet points. If PR data is empty, focus on learnings only."""
 
-DIGEST_PROMPT = """New learnings added this week ({count} total):
+DIGEST_PROMPT = """Weekly briefing data:
 
+**Merged pull requests this week:**
+{pr_summary}
+
+**New learnings added this week ({count} total):**
 {learnings}
 
-New entities discovered: {entities}
+**New entities discovered:** {entities}
 
-Create a brief weekly knowledge digest."""
+Create a weekly progress briefing that:
+1. Summarizes what each project accomplished this week (based on merged PRs)
+2. Highlights key team learnings and insights
+3. Notes any connections between development work and learnings
+Keep it concise — aim for a quick 2-minute read."""
 
 CATCHUP_SYSTEM = """You are a team knowledge assistant helping someone catch up on a topic.
 Create a comprehensive but readable briefing organized by subtopic.

@@ -65,6 +65,14 @@ class DevOpsClient:
         resp.raise_for_status()
         return resp.json()
 
+    # ── Projects ──────────────────────────────────────────────────────
+
+    async def list_projects(self) -> list[dict]:
+        """List all projects in the organization."""
+        url = f"{DEVOPS_BASE}/{self.config.organization}/_apis/projects"
+        data = await self._get(url)
+        return data.get("value", [])
+
     # ── Work Items ──────────────────────────────────────────────────────
 
     async def query_work_items(
@@ -168,6 +176,19 @@ class DevOpsClient:
         )
         data = await self._get(
             url, params={"searchCriteria.status": status, "$top": str(top)}
+        )
+        return data.get("value", [])
+
+    async def get_completed_pull_requests(
+        self, project: str, top: int = 100
+    ) -> list[dict]:
+        """Get recently completed (merged) PRs."""
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/git/pullrequests"
+        )
+        data = await self._get(
+            url, params={"searchCriteria.status": "completed", "$top": str(top)}
         )
         return data.get("value", [])
 

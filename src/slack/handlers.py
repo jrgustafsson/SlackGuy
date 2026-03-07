@@ -47,7 +47,8 @@ CONNECT_RE = re.compile(
     r"what\s+connects?\s+(.+?)\s+(?:to|and|with)\s+(.+?)[\?\s]*$", re.IGNORECASE
 )
 CREATE_DEVOPS_RE = re.compile(
-    r"^create\s+(task|bug|issue|user\s*story|feature)\s*:\s*(.+)$", re.IGNORECASE | re.DOTALL
+    r"^create\s+(task|bug|issue|user\s*story|feature)(?:\s+in\s+(\S+))?\s*:\s*(.+)$",
+    re.IGNORECASE | re.DOTALL,
 )
 
 
@@ -187,6 +188,9 @@ def _handle_message(event: dict, say, client, scope: str):
 
         elif intent == "COMMAND:EXPORT":
             _handle_export(user_id, say, thread_ts)
+
+        elif intent == "COMMAND:DIGEST":
+            _handle_digest(channel_id, say, thread_ts)
 
         elif intent == "COMMAND:CREATE_DEVOPS":
             _handle_create_devops(text, user_id, say, thread_ts)
@@ -475,6 +479,7 @@ def _handle_create_devops(text, user_id, say, thread_ts):
         say(
             text=(
                 "Usage: `create task: Title of the task`\n"
+                "Target a specific project: `create task in ProjectName: Title`\n"
                 "Supported types: `task`, `bug`, `issue`, `user story`, `feature`\n"
                 "You can add details on the next line:\n"
                 "```create bug: Login page crashes\n"
@@ -485,7 +490,8 @@ def _handle_create_devops(text, user_id, say, thread_ts):
         return
 
     raw_type = match.group(1).strip().lower()
-    body = match.group(2).strip()
+    explicit_project = match.group(2)  # Optional "in <project>"
+    body = match.group(3).strip()
 
     # Map friendly names to Azure DevOps work item types
     type_map = {
@@ -507,8 +513,24 @@ def _handle_create_devops(text, user_id, say, thread_ts):
         say(text="Please provide a title after the colon.", thread_ts=thread_ts)
         return
 
+    # Resolve project: explicit "in <project>" > first configured project
+    # Supports both real DevOps names and friendly aliases (e.g. "Oxiom" → "globalConnectivity")
     project = config.projects[0]
-    say(text=f":rocket: Creating {wi_type} in {project}...", thread_ts=thread_ts)
+    if explicit_project:
+        resolved = config.resolve_project(explicit_project)
+        if resolved:
+            project = resolved
+        else:
+            all_names = list(config.project_aliases.keys()) + config.projects
+            names = ", ".join(f"`{n}`" for n in all_names)
+            say(
+                text=f":warning: Unknown project `{explicit_project}`. Available: {names}",
+                thread_ts=thread_ts,
+            )
+            return
+    display = config.display_name(project)
+    label = f"{display} ({project})" if display != project else project
+    say(text=f":rocket: Creating {wi_type} in {label}...", thread_ts=thread_ts)
 
     try:
         client = DevOpsClient(config)
@@ -530,7 +552,7 @@ def _handle_create_devops(text, user_id, say, thread_ts):
             wi_url = f"https://dev.azure.com/{org}/{project}/_workitems/edit/{wi_id}"
 
         response = (
-            f":white_check_mark: *{wi_type} #{wi_id}* created in {project}\n"
+            f":white_check_mark: *{wi_type} #{wi_id}* created in {label}\n"
             f"*Title:* {title}\n"
         )
         if description:
@@ -783,6 +805,73 @@ def _handle_action_points(event, user_id, channel_id, scope, say, client, thread
         thread_ts,
         f"Action Points ({len(items)} items)",
     )
+
+
+def _handle_digest(channel_id, say, thread_ts):
+    """Manually trigger the weekly digest and post it to the current channel."""
+    from src.scheduler.jobs import _weekly_digest_async, _fetch_weekly_prs
+    from src.slack.formatters import digest_blocks
+    from src.db.database import async_session
+    from src.db.models import Learning
+    from src.graph.queries import get_recent_entities
+    from src.llm.prompts import DIGEST_PROMPT, DIGEST_SYSTEM
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import select
+
+    say(text=":hourglass_flowing_sand: Generating weekly briefing...", thread_ts=thread_ts)
+
+    try:
+        one_week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+
+        async def _generate():
+            async with async_session() as session:
+                result = await session.execute(
+                    select(Learning)
+                    .where(Learning.is_deleted == False, Learning.created_at >= one_week_ago)
+                    .order_by(Learning.created_at.desc())
+                )
+                learnings = list(result.scalars().all())
+
+            pr_summary = await _fetch_weekly_prs()
+            has_prs = not pr_summary.startswith("No ") and not pr_summary.startswith("Could not")
+
+            if not learnings and not has_prs:
+                return None, 0, 0
+
+            entities = await get_recent_entities(days=7)
+            entity_names = [e["name"] for e in entities]
+
+            learnings_text = "\n".join(
+                f"- [{lr.author_name or lr.author_id}]: {lr.original_text}" for lr in learnings
+            ) if learnings else "No new learnings this week."
+
+            from src.llm.client import achat
+            text = await achat(
+                DIGEST_PROMPT.format(
+                    pr_summary=pr_summary,
+                    count=len(learnings),
+                    learnings=learnings_text,
+                    entities=", ".join(entity_names) if entity_names else "none",
+                ),
+                system=DIGEST_SYSTEM,
+                model=settings.synthesis_model,
+                max_tokens=2500,
+            )
+            pr_count = pr_summary.count("  - ") if has_prs else 0
+            return text, len(learnings), pr_count
+
+        digest_text, learning_count, pr_count = _run_async(_generate())
+
+        if digest_text is None:
+            say(text="Nothing to report — no learnings or merged PRs this week.", thread_ts=thread_ts)
+            return
+
+        blocks = digest_blocks(digest_text, learning_count, pr_count)
+        _say_blocks(say, blocks, thread_ts, "Weekly Progress Briefing")
+
+    except Exception:
+        logger.exception("Failed to generate manual digest")
+        say(text=":warning: Failed to generate the weekly briefing.", thread_ts=thread_ts)
 
 
 def _handle_stats(user_id, say, thread_ts):
