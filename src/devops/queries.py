@@ -55,6 +55,16 @@ def _detect_query_type(question: str) -> str:
     return "open_tasks"  # Default
 
 
+def _work_item_url(item: dict) -> str:
+    """Build a web URL for a work item from its API URL."""
+    api_url = item.get("url", "")
+    # API URL: https://dev.azure.com/{org}/{project}/_apis/wit/workItems/{id}
+    # Web URL: https://dev.azure.com/{org}/{project}/_workitems/edit/{id}
+    if api_url and "/_apis/wit/workItems/" in api_url:
+        return api_url.split("/_apis/wit/workItems/")[0] + f"/_workitems/edit/{item.get('id', '')}"
+    return ""
+
+
 def _format_work_items(items: list[dict]) -> str:
     if not items:
         return "No work items found."
@@ -69,13 +79,27 @@ def _format_work_items(items: list[dict]) -> str:
         if fields.get("System.AssignedTo"):
             assigned = fields["System.AssignedTo"].get("displayName", "")
         tags = fields.get("System.Tags", "")
-        line = f"- #{wid} [{wtype}] {title} ({state})"
+        url = _work_item_url(item)
+        if url:
+            line = f"- <{url}|#{wid}> [{wtype}] {title} ({state})"
+        else:
+            line = f"- #{wid} [{wtype}] {title} ({state})"
         if assigned:
             line += f" — {assigned}"
         if tags:
             line += f" [{tags}]"
         lines.append(line)
     return "\n".join(lines)
+
+
+def _pr_url(pr: dict) -> str:
+    """Build a web URL for a pull request."""
+    repo = pr.get("repository", {})
+    web_url = repo.get("webUrl", "")
+    pr_id = pr.get("pullRequestId", "")
+    if web_url and pr_id:
+        return f"{web_url}/pullrequest/{pr_id}"
+    return ""
 
 
 def _format_prs(prs: list[dict]) -> str:
@@ -92,7 +116,11 @@ def _format_prs(prs: list[dict]) -> str:
         reviewers = ", ".join(
             r.get("displayName", "") for r in pr.get("reviewers", [])
         )
-        line = f"- !{pr_id} {title} ({status}) by {created_by} [{source} → {target}]"
+        url = _pr_url(pr)
+        if url:
+            line = f"- <{url}|!{pr_id} {title}> ({status}) by {created_by} [{source} → {target}]"
+        else:
+            line = f"- !{pr_id} {title} ({status}) by {created_by} [{source} → {target}]"
         if reviewers:
             line += f" reviewers: {reviewers}"
         lines.append(line)

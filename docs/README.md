@@ -77,6 +77,8 @@ pytest
 | `@bot sources` | Shows recently synced documents (SharePoint, Wiki, etc.) |
 | `@bot goal progress` | Shows sprint goal progress (Epic completion, PRs, remaining work) |
 | `@bot goal progress Oxiom` | Goal progress filtered to a specific project |
+| `@bot open prs` | Shows open pull requests across all projects (excludes drafts) |
+| `@bot pr status Oxiom` | Open PRs filtered to a specific project |
 | `@bot digest` | Weekly progress briefing (merged PRs + learnings + goal progress) |
 | `@bot digest Oxiom` | Briefing for a specific project |
 | `@bot export` | Exports all learnings as JSON |

@@ -126,6 +126,13 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
         "description": "Generate or show the weekly progress briefing",
         "examples": ["digest", "weekly briefing", "digest Oxiom"],
     },
+    "PR_STATUS": {
+        "patterns": [
+            r"^(open\s+prs?|pr\s+status|pr\s+nudge|pending\s+prs?|prs?\s+to\s+review)\b",
+        ],
+        "description": "Show open pull requests across projects (like a PR nudge)",
+        "examples": ["open prs", "pr status", "pr nudge", "prs to review"],
+    },
 }
 
 # Build flat pattern list for regex matching (order preserved by dict insertion order)

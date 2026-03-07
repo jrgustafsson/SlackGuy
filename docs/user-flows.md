@@ -216,6 +216,39 @@ Bot: Got it! Learned: Budget for Project X... | Scope: private
 
 Private learnings are only queryable by you.
 
+## PR Status
+
+Check open pull requests across all or specific projects:
+
+```
+User: @KnowledgeBot open prs
+Bot: [checking open pull requests...]
+Bot: Open PRs — Oxiom (2)
+
+  !142 Fix sensor timeout
+  feature/sensor → main by Alice · 3 days old
+  Reviewers: Bob, Carol
+
+  !138 Add retry logic to MQTT
+  fix/mqtt-retry → main by Bob · 5 days old
+  Reviewers: Alice
+
+  Open PRs — Tracker (1)
+
+  !135 Update API docs
+  docs/api → main by Carol · 7 days old
+```
+
+Filter by project:
+```
+User: @KnowledgeBot pr status Oxiom
+Bot: [checking open pull requests...]
+Bot: Open PRs — Oxiom (2)
+     ...
+```
+
+Also triggered by: `pr nudge`, `pending prs`, `prs to review`. Draft PRs are excluded. All PR titles include clickable links to Azure DevOps.
+
 ## Goal / Epic Progress
 
 Track sprint progress against Azure DevOps Epics:
@@ -371,11 +404,11 @@ Bot: 5 devices currently have battery below 20%:
 
 ## Azure DevOps
 
-Ask about work items, PRs, and pipelines — across all configured projects:
+Ask about work items, PRs, and pipelines — across all configured projects. Responses include clickable links to Azure DevOps:
 ```
 User: @KnowledgeBot What are the open PRs?
 Bot: There are 3 open pull requests across Oxiom and Tracker:
-     1. PR #142: Fix sensor timeout (by @alice, reviewers: @bob) — link
+     1. !142 Fix sensor timeout (by Alice, reviewers: Bob) [link]
      ...
 ```
 

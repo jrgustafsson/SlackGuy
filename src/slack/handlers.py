@@ -319,6 +319,9 @@ def _handle_message(event: dict, say, client, scope: str):
         elif intent == "COMMAND:GOAL_TRACK":
             _handle_goal_track(text, say, thread_ts)
 
+        elif intent == "COMMAND:PR_STATUS":
+            _handle_pr_status(text, say, thread_ts)
+
         elif intent == "COMMAND:QUERY_DB":
             handled = _try_db_question(text, user_id, channel_id, say, thread_ts)
             if not handled:
@@ -770,6 +773,67 @@ def _handle_goal_track(text, say, thread_ts):
         logger.exception("Failed to fetch goal progress")
         _say_blocks(
             say, error_block("Failed to fetch goal progress from Azure DevOps."),
+            thread_ts, "Error",
+        )
+
+
+def _handle_pr_status(text, say, thread_ts):
+    """Show open PRs across projects — manual trigger for PR nudge."""
+    from src.devops import get_config
+    from src.devops.client import DevOpsClient
+    from src.slack.formatters import pr_nudge_blocks
+
+    config = get_config()
+    if not config:
+        say(text="Azure DevOps is not configured.", thread_ts=thread_ts)
+        return
+
+    say(text=":mag: Checking open pull requests...", thread_ts=thread_ts)
+
+    # Parse optional project filter from text
+    project_filter = re.sub(
+        r"^(open\s+prs?|pr\s+status|pr\s+nudge|pending\s+prs?|prs?\s+to\s+review)\s*",
+        "", text, flags=re.IGNORECASE,
+    ).strip() or None
+
+    try:
+        client = DevOpsClient(config)
+        _run_async(client.authenticate())
+
+        if project_filter:
+            resolved = config.resolve_project(project_filter)
+            projects = {project_filter: resolved} if resolved else {}
+        else:
+            # Use all configured projects
+            projects = {
+                config.display_name(p): p for p in config.projects
+            }
+
+        if not projects:
+            say(text=f"Unknown project '{project_filter}'.", thread_ts=thread_ts)
+            return
+
+        all_blocks: list[dict] = []
+        for display_name, real_name in projects.items():
+            try:
+                prs = _run_async(client.get_pull_requests(real_name, status="active"))
+                # Exclude drafts
+                prs = [pr for pr in prs if not pr.get("isDraft", False)]
+                if prs:
+                    all_blocks.extend(pr_nudge_blocks(prs, display_name))
+            except Exception:
+                logger.debug("Could not fetch PRs for %s", real_name)
+
+        _run_async(client.close())
+
+        if all_blocks:
+            _say_blocks(say, all_blocks, thread_ts, "Open PRs")
+        else:
+            say(text="No open pull requests found.", thread_ts=thread_ts)
+    except Exception:
+        logger.exception("Failed to fetch PR status")
+        _say_blocks(
+            say, error_block("Failed to fetch PRs from Azure DevOps."),
             thread_ts, "Error",
         )
 

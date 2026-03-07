@@ -100,3 +100,5 @@
 - [x] Multi-team sprint board support (discover iterations across all teams per project)
 - [x] Fix work item API params (httpx query string handling)
 - [x] Robust intent defaults (empty LLM → QUESTION, not LEARNING)
+- [x] Manual PR status command (`open prs`, `pr status`, `pr nudge`) with project filtering
+- [x] Clickable links to PRs, work items, and builds in bot responses

@@ -232,6 +232,7 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                     f"• `{mention} What PRs in Oxiom?` — filter by project (alias or real name)\n"
                     f"• `{mention} Any failed pipelines?`\n"
                     f"• `{mention} What's in the current sprint?`\n"
+                    f"• `{mention} open prs` or `{mention} pr status Oxiom` — quick PR overview with links\n"
                     f"Create work items directly:\n"
                     f"• `{mention} create task: Fix sensor timeout in GW-04`\n"
                     f"• `{mention} create bug in Oxiom: Login crashes on Safari`\n"
