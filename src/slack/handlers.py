@@ -80,7 +80,13 @@ def _resolve_user_name(client, user_id: str) -> str | None:
 
 
 def _say_blocks(say, blocks: list[dict], thread_ts: str | None = None, fallback: str = " "):
-    say(blocks=blocks, text=fallback, thread_ts=thread_ts)
+    # Slack limits: 50 blocks per message. Split into multiple messages if needed.
+    max_blocks = 50
+    if len(blocks) <= max_blocks:
+        say(blocks=blocks, text=fallback, thread_ts=thread_ts)
+    else:
+        for i in range(0, len(blocks), max_blocks):
+            say(blocks=blocks[i : i + max_blocks], text=fallback, thread_ts=thread_ts)
 
 
 def _run_async(coro):

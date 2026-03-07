@@ -25,15 +25,7 @@ def learning_confirmation(learning: Learning, summary: str) -> list[dict]:
 
 
 def answer_blocks(answer: str) -> list[dict]:
-    return [
-        {
-            "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": answer,
-            },
-        },
-    ]
+    return _split_text_blocks(answer)
 
 
 def learning_list_blocks(learnings: list[Learning], title: str = "Learnings") -> list[dict]:
@@ -333,24 +325,16 @@ def action_points_blocks(
 
 
 def db_result_blocks(answer: str, db_name: str, row_count: int) -> list[dict]:
-    blocks = [
-        {
-            "type": "section",
-            "text": {
+    blocks = _split_text_blocks(answer)
+    blocks.append({
+        "type": "context",
+        "elements": [
+            {
                 "type": "mrkdwn",
-                "text": answer,
+                "text": f":database: Source: {db_name} | {row_count} row{'s' if row_count != 1 else ''} queried",
             },
-        },
-        {
-            "type": "context",
-            "elements": [
-                {
-                    "type": "mrkdwn",
-                    "text": f":database: Source: {db_name} | {row_count} row{'s' if row_count != 1 else ''} queried",
-                },
-            ],
-        },
-    ]
+        ],
+    })
     return blocks
 
 
