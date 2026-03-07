@@ -59,7 +59,7 @@ async def init_graphiti() -> Graphiti:
                 small_model=(
                     settings.intent_model
                     if settings.intent_model.startswith("gemini-")
-                    else "gemini-2.0-flash-lite"
+                    else "gemini-2.5-flash-lite-preview-06-17"
                 ),
             ),
             cache=True,
