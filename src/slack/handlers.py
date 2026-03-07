@@ -809,12 +809,12 @@ def _handle_action_points(event, user_id, channel_id, scope, say, client, thread
 
 def _handle_digest(channel_id, say, thread_ts):
     """Manually trigger the weekly digest and post it to the current channel."""
-    from src.scheduler.jobs import _weekly_digest_async, _fetch_weekly_prs
+    from src.scheduler.jobs import _fetch_weekly_prs
     from src.slack.formatters import digest_blocks
     from src.db.database import async_session
     from src.db.models import Learning
-    from src.graph.queries import get_recent_entities
     from src.llm.prompts import DIGEST_PROMPT, DIGEST_SYSTEM
+    from src.llm.client import achat
     from datetime import datetime, timedelta, timezone
     from sqlalchemy import select
 
@@ -838,14 +838,18 @@ def _handle_digest(channel_id, say, thread_ts):
             if not learnings and not has_prs:
                 return None, 0, 0
 
-            entities = await get_recent_entities(days=7)
-            entity_names = [e["name"] for e in entities]
+            entity_names = []
+            try:
+                from src.graph.queries import get_recent_entities
+                entities = await get_recent_entities(days=7)
+                entity_names = [e["name"] for e in entities]
+            except Exception:
+                logger.debug("Could not fetch recent entities for digest")
 
             learnings_text = "\n".join(
                 f"- [{lr.author_name or lr.author_id}]: {lr.original_text}" for lr in learnings
             ) if learnings else "No new learnings this week."
 
-            from src.llm.client import achat
             text = await achat(
                 DIGEST_PROMPT.format(
                     pr_summary=pr_summary,

@@ -160,11 +160,18 @@ def _resolve_projects(question: str, config: DevOpsConfig) -> list[str]:
             # Verify the devops_name is in the configured projects
             for proj in config.projects:
                 if proj.lower() == devops_name.lower():
+                    logger.info("Resolved alias '%s' -> project '%s'", alias, proj)
                     return [proj]
+            logger.warning(
+                "Alias '%s' matched in question but target '%s' not in projects %s",
+                alias, devops_name, config.projects,
+            )
     # Check project names directly
     for proj in config.projects:
         if proj.lower() in q_lower:
+            logger.info("Resolved project name '%s' from question", proj)
             return [proj]
+    logger.info("No project match in question, querying all: %s", config.projects)
     return config.projects
 
 

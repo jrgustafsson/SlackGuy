@@ -110,6 +110,20 @@ def main():
             else:
                 logger.warning("No valid Azure DevOps projects found, disabling DevOps")
                 devops_config = None
+
+            # Also resolve alias values to real project names
+            if devops_config and devops_config.project_aliases:
+                resolved_aliases = {}
+                for alias, devops_name in devops_config.project_aliases.items():
+                    real_name = remote_map.get(devops_name.lower())
+                    if real_name:
+                        resolved_aliases[alias] = real_name
+                    else:
+                        logger.warning(
+                            "Azure DevOps alias '%s' -> '%s' not found in org, skipping",
+                            alias, devops_name,
+                        )
+                devops_config.project_aliases = resolved_aliases
         except Exception:
             logger.warning("Could not list Azure DevOps projects, using configured names as-is")
 
