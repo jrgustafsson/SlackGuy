@@ -149,6 +149,9 @@ def _handle_message(event: dict, say, client, scope: str):
         elif intent == "COMMAND:STATS":
             _handle_stats(user_id, say, thread_ts)
 
+        elif intent == "COMMAND:SOURCES":
+            _handle_sources(say, thread_ts)
+
         elif intent == "COMMAND:LIST":
             _handle_list(text, user_id, channel_id, say, thread_ts)
 
@@ -687,6 +690,57 @@ def _handle_stats(user_id, say, thread_ts):
         ),
         thread_ts=thread_ts,
     )
+
+
+def _handle_sources(say, thread_ts):
+    from sqlalchemy import func, select
+    from src.db.database import async_session
+    from src.db.models import ConnectorDocument
+
+    async def _fetch():
+        async with async_session() as session:
+            # Count by connector
+            count_q = (
+                select(
+                    ConnectorDocument.connector_name,
+                    func.count(ConnectorDocument.id).label("cnt"),
+                )
+                .group_by(ConnectorDocument.connector_name)
+            )
+            counts = (await session.execute(count_q)).all()
+
+            # Recent 15 documents
+            recent_q = (
+                select(ConnectorDocument)
+                .order_by(ConnectorDocument.last_synced.desc())
+                .limit(15)
+            )
+            recent = (await session.execute(recent_q)).scalars().all()
+            return counts, recent
+
+    counts, recent = _run_async(_fetch())
+
+    if not counts and not recent:
+        say(text="No synced documents found yet.", thread_ts=thread_ts)
+        return
+
+    lines = [":file_folder: *Synced Document Sources*\n"]
+    if counts:
+        for connector_name, cnt in counts:
+            lines.append(f"• *{connector_name}*: {cnt} documents")
+        lines.append("")
+
+    if recent:
+        lines.append("*Recently synced:*")
+        for doc in recent:
+            title = doc.title or doc.external_id
+            if len(title) > 80:
+                title = title[:77] + "..."
+            date = doc.last_synced.strftime("%Y-%m-%d %H:%M") if doc.last_synced else "—"
+            url_part = f" (<{doc.external_url}|link>)" if doc.external_url else ""
+            lines.append(f"• `{date}` {title}{url_part} _({doc.connector_name})_")
+
+    say(text="\n".join(lines), thread_ts=thread_ts)
 
 
 def _handle_export(user_id, say, thread_ts):

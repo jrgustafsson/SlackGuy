@@ -247,6 +247,7 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                 "text": (
                     "*:bar_chart: Stats & Export*\n"
                     f"• `{mention} stats` — total, weekly, and your personal count\n"
+                    f"• `{mention} sources` — recently synced documents (SharePoint, Wiki, etc.)\n"
                     f"• `{mention} export` — dump all learnings as JSON\n"
                 ),
             },

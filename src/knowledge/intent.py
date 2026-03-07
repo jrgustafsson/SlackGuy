@@ -23,6 +23,7 @@ COMMAND_PATTERNS = [
     (r"^stop\s+listening\b", "STOP_LISTEN"),
     (r"^help$", "HELP"),  # Exact match only — "help me understand X" goes to LLM
     (r"^(stats|status|statistics|how many learnings)\b", "STATS"),
+    (r"^(sources|synced\s+(files|documents|docs)|recent\s+(sources|documents|docs|files))\b", "SOURCES"),
 ]
 
 # Quick patterns that skip the LLM entirely
