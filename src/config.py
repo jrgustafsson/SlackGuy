@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     #   Claude 3.5 Haiku: SQL generation (needs reasoning)
     #   Sonnet:           user-facing answers (highest quality)
     # Any model prefixed with "gemini-" routes to Google, otherwise Anthropic.
-    intent_model: str = "claude-3-haiku-20240307"
+    intent_model: str = "gemini-2.5-flash"
     extraction_model: str = "gemini-2.5-flash"
     synthesis_model: str = "claude-sonnet-4-20250514"
     sql_model: str = "claude-3-5-haiku-20241022"

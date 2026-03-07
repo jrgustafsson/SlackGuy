@@ -13,10 +13,17 @@ _gemini_client = None  # Lazy-loaded google.genai.Client
 
 MAX_RETRIES = 6
 RETRY_DELAYS = [4, 8, 16, 32, 64, 120]  # seconds
+GEMINI_FALLBACK_MODEL = "gemini-2.5-flash"
 
 
 def _is_gemini(model: str | None) -> bool:
     return bool(model and model.startswith("gemini-"))
+
+
+def _is_usage_limit_error(exc: Exception) -> bool:
+    """Detect hard Anthropic usage-limit blocks (not transient rate limits)."""
+    msg = str(exc).lower()
+    return "usage limit" in msg or "api usage limit" in msg
 
 
 def get_client() -> anthropic.Anthropic:
@@ -132,6 +139,11 @@ def chat(
                 time.sleep(delay)
             else:
                 raise
+        except (anthropic.BadRequestError, anthropic.APIStatusError) as e:
+            if _is_usage_limit_error(e) and settings.google_api_key:
+                logger.warning("Anthropic usage limit hit, falling back to Gemini (%s)", GEMINI_FALLBACK_MODEL)
+                return _gemini_chat_sync(prompt, system, GEMINI_FALLBACK_MODEL, max_tokens, temperature)
+            raise
 
 
 async def _gemini_achat(
@@ -216,3 +228,8 @@ async def achat(
                 await asyncio.sleep(delay)
             else:
                 raise
+        except (anthropic.BadRequestError, anthropic.APIStatusError) as e:
+            if _is_usage_limit_error(e) and settings.google_api_key:
+                logger.warning("Anthropic usage limit hit, falling back to Gemini (%s)", GEMINI_FALLBACK_MODEL)
+                return await _gemini_achat(prompt, system, GEMINI_FALLBACK_MODEL, max_tokens, temperature)
+            raise
