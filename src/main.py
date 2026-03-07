@@ -19,6 +19,8 @@ LOG_DIR = os.environ.get("LOG_DIR", "/app/logs")
 
 logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
 logging.getLogger("neo4j.notifications").setLevel(logging.ERROR)
+logging.getLogger("alembic").setLevel(logging.WARNING)
+logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
 
 # Persistent rotating log file (5 x 10 MB = 50 MB max)
 os.makedirs(LOG_DIR, exist_ok=True)
