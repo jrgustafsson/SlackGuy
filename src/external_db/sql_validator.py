@@ -54,15 +54,29 @@ SENSITIVE_COLUMN_PATTERNS = [
 
 SENSITIVE_RE = re.compile("|".join(SENSITIVE_COLUMN_PATTERNS), re.IGNORECASE)
 
-LIMIT_RE = re.compile(r"\bLIMIT\s+(\d+)", re.IGNORECASE)
+LIMIT_RE = re.compile(r"\bLIMIT\s+(\d+)\b", re.IGNORECASE)
 SELECT_RE = re.compile(r"^\s*SELECT\b", re.IGNORECASE)
 COMMENT_LINE_RE = re.compile(r"--.*$", re.MULTILINE)
 COMMENT_BLOCK_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
-SEMICOLON_MULTI_RE = re.compile(r";.+", re.DOTALL)
-
-
+# Note: semicolon stripping is handled by _strip_trailing_statements()
+# which is aware of string literals.
 class SqlValidationError(Exception):
     pass
+
+
+def _strip_trailing_statements(sql: str) -> str:
+    """Remove everything after the first semicolon that isn't inside a string literal."""
+    in_single = False
+    in_double = False
+    for i, ch in enumerate(sql):
+        if ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == ";" and not in_single and not in_double:
+            # Truncate at the first real semicolon
+            return sql[:i].strip()
+    return sql
 
 
 def validate_and_fix(sql: str, max_rows: int = 100, exclude_tables: list[str] | None = None) -> str:
@@ -71,9 +85,9 @@ def validate_and_fix(sql: str, max_rows: int = 100, exclude_tables: list[str] | 
     sql = COMMENT_BLOCK_RE.sub("", sql)
     sql = sql.strip()
 
-    # Remove trailing semicolons and anything after (no multi-statement)
-    sql = SEMICOLON_MULTI_RE.sub("", sql).strip()
-    sql = sql.rstrip(";").strip()
+    # Remove trailing semicolons and anything after (no multi-statement),
+    # but respect string literals so ';' inside quoted values is preserved.
+    sql = _strip_trailing_statements(sql).strip()
 
     if not sql:
         raise SqlValidationError("Empty SQL query")
