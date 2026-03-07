@@ -79,6 +79,39 @@ class DevOpsClient:
         data = await self._get(url)
         return data.get("value", [])
 
+    # ── Teams & Iterations ──────────────────────────────────────────────
+
+    async def list_teams(self, project: str) -> list[dict]:
+        """List all teams in a project."""
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}"
+            f"/_apis/projects/{project}/teams"
+        )
+        data = await self._get(url)
+        return data.get("value", [])
+
+    async def get_current_iterations(self, project: str) -> list[str]:
+        """Get current iteration paths across all teams in a project."""
+        teams = await self.list_teams(project)
+        iteration_paths: set[str] = set()
+        for team in teams:
+            team_name = team.get("name", "")
+            if not team_name:
+                continue
+            try:
+                url = (
+                    f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+                    f"/{team_name}/_apis/work/teamsettings/iterations"
+                )
+                data = await self._get(url, params={"$timeframe": "current"})
+                for it in data.get("value", []):
+                    path = it.get("path", "")
+                    if path:
+                        iteration_paths.add(path)
+            except Exception:
+                logger.debug("Could not get iterations for team '%s'", team_name)
+        return list(iteration_paths)
+
     # ── Work Items ──────────────────────────────────────────────────────
 
     async def query_work_items(
@@ -173,11 +206,28 @@ class DevOpsClient:
     async def get_all_sprint_items(
         self, project: str, iteration: str | None = None, top: int = 200
     ) -> list[dict]:
-        """Get ALL work items in a sprint (including done/closed), for progress tracking."""
+        """Get ALL work items in current sprints (including done/closed).
+
+        Discovers current iterations across all teams in the project,
+        so multiple sprint boards are supported.
+        """
         if iteration:
             where_clause = f"[System.IterationPath] UNDER '{iteration}'"
         else:
-            where_clause = "[System.IterationPath] = @CurrentIteration"
+            # Discover current iterations from all teams
+            try:
+                paths = await self.get_current_iterations(project)
+            except Exception:
+                logger.debug("Could not list teams for %s, falling back to @CurrentIteration", project)
+                paths = []
+
+            if paths:
+                path_list = ", ".join(f"'{p}'" for p in paths)
+                where_clause = f"[System.IterationPath] IN ({path_list})"
+                logger.info("Sprint items: querying %d iteration(s) for %s", len(paths), project)
+            else:
+                where_clause = "[System.IterationPath] = @CurrentIteration"
+
         wiql = (
             f"SELECT [System.Id] FROM WorkItems "
             f"WHERE {where_clause} "
