@@ -75,6 +75,21 @@ def start_scheduler() -> BackgroundScheduler:
         )
         has_digest = True
 
+    if project_channels:
+        scheduler.add_job(
+            pr_review_nudge,
+            "cron",
+            day_of_week="mon-fri",
+            hour=settings.pr_nudge_hour,
+            minute=settings.pr_nudge_minute,
+            id="pr_review_nudge",
+        )
+        logger.info(
+            "PR review nudge scheduled: mon-fri at %02d:%02d for %s",
+            settings.pr_nudge_hour, settings.pr_nudge_minute,
+            list(project_channels.keys()),
+        )
+
     scheduler.start()
     return scheduler
 
@@ -85,6 +100,14 @@ def weekly_digest():
         run_async(_weekly_digest_async())
     except Exception:
         logger.exception("Failed to generate weekly digest")
+
+
+def pr_review_nudge():
+    from src.async_loop import run_async
+    try:
+        run_async(_pr_review_nudge_async())
+    except Exception:
+        logger.exception("Failed to post PR review nudge")
 
 
 def weekly_project_digests():
@@ -241,3 +264,53 @@ async def _weekly_project_digests_async():
             logger.info("Project digest for '%s' posted to %s", project_name, channel_id)
         except Exception:
             logger.exception("Failed to post digest for project '%s'", project_name)
+
+
+async def _pr_review_nudge_async():
+    from slack_sdk import WebClient
+    from src.devops import get_config
+    from src.devops.client import DevOpsClient
+    from src.slack.formatters import pr_nudge_blocks
+
+    project_channels = _parse_project_channels()
+    if not project_channels:
+        return
+
+    config = get_config()
+    if not config:
+        logger.info("PR nudge: Azure DevOps not configured, skipping")
+        return
+
+    client = DevOpsClient(config)
+    try:
+        await client.authenticate()
+        slack = WebClient(token=settings.slack_bot_token)
+
+        for project_name, channel_id in project_channels.items():
+            try:
+                # Resolve alias to real project name
+                resolved = config.resolve_project(project_name)
+                if not resolved:
+                    logger.warning("PR nudge: unknown project '%s', skipping", project_name)
+                    continue
+
+                prs = await client.get_pull_requests(resolved, status="active")
+                if not prs:
+                    logger.info("PR nudge: no open PRs for '%s'", project_name)
+                    continue
+
+                display = config.display_name(resolved)
+                blocks = pr_nudge_blocks(prs, display)
+                slack.chat_postMessage(
+                    channel=channel_id,
+                    blocks=blocks,
+                    text=f"{len(prs)} open PRs in {display} awaiting review",
+                )
+                logger.info(
+                    "PR nudge: %d open PRs for '%s' posted to %s",
+                    len(prs), project_name, channel_id,
+                )
+            except Exception:
+                logger.exception("PR nudge failed for project '%s'", project_name)
+    finally:
+        await client.close()

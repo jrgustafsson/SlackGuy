@@ -89,6 +89,7 @@ src/
 - **Document sync**: SharePoint and DevOps wikis sync periodically via APScheduler. Content hash change detection, exponential backoff for rate limits, auth error abort. Sync state tracked in `connector_documents` table.
 - **Azure DevOps**: Multi-project queries (PRs, builds, work items), person filtering, work item creation. Project aliases map friendly names to DevOps names (`AZURE_DEVOPS_PROJECT_ALIASES=Oxiom:globalConnectivity`). Real project names validated at boot from the API.
 - **Weekly progress briefing**: Combines merged PRs (all projects) with new learnings. Scheduled or triggered manually via `@bot digest` / `@bot digest Oxiom`. Per-project digests to separate channels via `DIGEST_PROJECT_CHANNELS=Oxiom:C0123ABC`.
+- **PR review nudges**: Daily open PR reminders posted to project channels (mon-fri). Uses `DIGEST_PROJECT_CHANNELS` mapping. Configurable time via `PR_NUDGE_HOUR`/`PR_NUDGE_MINUTE`.
 
 ## Docker Compose
 

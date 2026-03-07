@@ -223,6 +223,30 @@ Bot: Weekly Progress (12 learnings, 5 merged PRs)
 
 Also triggered by: `weekly briefing`, `weekly summary`, `briefing`.
 
+## PR Review Nudges
+
+When `DIGEST_PROJECT_CHANNELS` is set, the bot posts a daily reminder of open PRs to each project's channel on weekdays:
+
+```
+Bot (in #oxiom, 10:30 AM): Open PRs — Oxiom (3)
+
+  !142 Fix sensor timeout
+  feature/sensor → main by Alice · 3 days old
+  Reviewers: Bob, Carol
+
+  !138 Add retry logic to MQTT
+  fix/mqtt-retry → main by Bob · 5 days old
+  Reviewers: Alice
+
+  !135 Update API docs
+  docs/api → main by Carol · 7 days old
+  Reviewers: (none)
+```
+
+Each PR shows title with link, branch, author, age, and reviewers. Channels with no open PRs are silently skipped.
+
+Configure the time via `PR_NUDGE_HOUR` and `PR_NUDGE_MINUTE` (defaults: 10:30 UTC).
+
 ## Querying External Databases
 
 Ask natural language questions against live external databases (CRM, IoT, etc.):

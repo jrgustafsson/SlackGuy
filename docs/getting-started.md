@@ -287,6 +287,17 @@ Uses project aliases or real DevOps names. Per-project digests run 5 minutes aft
 
 You can also trigger a digest manually at any time: `@bot digest` (all projects) or `@bot digest Oxiom` (single project).
 
+#### PR review nudges
+
+When `DIGEST_PROJECT_CHANNELS` is configured, the bot also posts a daily open PR reminder to each project's channel on weekdays. Configure the time:
+
+```dotenv
+PR_NUDGE_HOUR=10
+PR_NUDGE_MINUTE=30
+```
+
+Defaults to 10:30 UTC. Channels with no open PRs are silently skipped.
+
 Restart the bot after changing `.env`:
 
 ```bash
@@ -723,7 +734,9 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `NEO4J_PASSWORD` | No | `changeme` | Neo4j database password |
 | `DB_PASSWORD` | No | `changeme` | PostgreSQL database password |
 | `DIGEST_CHANNEL_ID` | No | *(disabled)* | Slack channel ID for global weekly briefing (also triggerable via `@bot digest`) |
-| `DIGEST_PROJECT_CHANNELS` | No | *(disabled)* | Per-project digests: `Oxiom:C0123ABC,Cloo:C0456DEF` |
+| `DIGEST_PROJECT_CHANNELS` | No | *(disabled)* | Per-project digests + PR nudges: `Oxiom:C0123ABC,Cloo:C0456DEF` |
+| `PR_NUDGE_HOUR` | No | `10` | Hour (UTC) for daily PR review nudge |
+| `PR_NUDGE_MINUTE` | No | `30` | Minute for daily PR review nudge |
 | `DIGEST_CRON_DAY` | No | `mon` | Day of week for briefing |
 | `DIGEST_CRON_HOUR` | No | `9` | Hour (UTC) for briefing |
 | `COMPOSE_PROJECT_NAME` | No | *(directory name)* | Isolates multi-instance deployments |

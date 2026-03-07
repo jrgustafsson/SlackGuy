@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     digest_cron_hour: int = 9
     # Per-project digests: "Oxiom:C0123ABC,Cloo:C0456DEF"
     digest_project_channels: str = ""
+    # PR review nudge schedule (weekdays)
+    pr_nudge_hour: int = 10
+    pr_nudge_minute: int = 30
 
     # LLM model choices — tiered by task complexity:
     #   Gemini Flash:     entity extraction, internal scoring (cheapest, high volume)

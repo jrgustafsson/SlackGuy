@@ -45,6 +45,7 @@ pytest
 - **Full CRUD** — list, search, update, and delete learnings
 - **Stats, sources & export** — knowledge base metrics, synced document overview, and JSON export
 - **Weekly progress briefing** — automatic summary combining merged PRs and new learnings, grouped by project
+- **PR review nudges** — daily open PR reminders posted to project channels on weekdays
 - **Private notes** — DM the bot for learnings only you can query
 - **Web dashboard** *(optional)* — browse, search, and manage knowledge from a browser
 

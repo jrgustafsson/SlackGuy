@@ -76,4 +76,6 @@
 - [x] Target specific projects in create commands (`create task in Oxiom: Title`)
 - [x] Weekly progress briefing combining merged PRs + learnings + entities
 - [x] Manual digest trigger (`@bot digest` / `weekly briefing`)
+- [x] Per-project scheduled digests to separate Slack channels
+- [x] Daily PR review nudges to project channels (weekdays)
 - [x] Updated model defaults to Claude Haiku 4.5 and Sonnet 4.6

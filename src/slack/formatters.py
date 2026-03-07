@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from src.db.models import Learning
 
 
@@ -374,4 +376,65 @@ def digest_blocks(digest_text: str, count: int, pr_count: int = 0) -> list[dict]
         },
     ]
     blocks.extend(_split_text_blocks(digest_text))
+    return blocks
+
+
+def pr_nudge_blocks(prs: list[dict], project_display: str) -> list[dict]:
+    """Format open PRs as a daily nudge message."""
+    blocks: list[dict] = [
+        {
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": f"Open PRs — {project_display} ({len(prs)})",
+            },
+        },
+    ]
+
+    now = datetime.now(timezone.utc)
+    for pr in prs:
+        pr_id = pr.get("pullRequestId", "?")
+        title = pr.get("title", "Untitled")
+        author = pr.get("createdBy", {}).get("displayName", "?")
+        source = pr.get("sourceRefName", "").replace("refs/heads/", "")
+        target = pr.get("targetRefName", "").replace("refs/heads/", "")
+        reviewers = [r.get("displayName", "") for r in pr.get("reviewers", [])]
+        url = pr.get("url", "")
+        # Try to build web URL
+        repo = pr.get("repository", {})
+        web_url = repo.get("webUrl", "")
+        if web_url:
+            pr_link = f"{web_url}/pullrequest/{pr_id}"
+        else:
+            pr_link = ""
+
+        # Calculate age
+        created = pr.get("creationDate", "")
+        age_str = ""
+        if created:
+            try:
+                created_dt = datetime.fromisoformat(created.replace("Z", "+00:00"))
+                days = (now - created_dt).days
+                if days == 0:
+                    age_str = "today"
+                elif days == 1:
+                    age_str = "1 day"
+                else:
+                    age_str = f"{days} days"
+            except (ValueError, TypeError):
+                pass
+
+        title_text = f"<{pr_link}|!{pr_id} {title}>" if pr_link else f"!{pr_id} {title}"
+        line = f"*{title_text}*\n"
+        line += f"`{source}` → `{target}` by {author}"
+        if age_str:
+            line += f" · {age_str} old"
+        if reviewers:
+            line += f"\nReviewers: {', '.join(reviewers)}"
+
+        blocks.append({
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": line},
+        })
+
     return blocks
