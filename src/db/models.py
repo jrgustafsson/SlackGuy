@@ -13,7 +13,7 @@ class Learning(Base):
     __tablename__ = "learnings"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    graphiti_ep_id: Mapped[str | None] = mapped_column(String(200))
+    graphiti_ep_id: Mapped[str | None] = mapped_column(String(500))
     original_text: Mapped[str] = mapped_column(Text, nullable=False)
     scope: Mapped[str] = mapped_column(String(20), default="global")
     channel_id: Mapped[str | None] = mapped_column(String(50))

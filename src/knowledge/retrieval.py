@@ -2,7 +2,7 @@ import logging
 import time
 import uuid
 from src.config import settings
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from src.db.database import async_session
 from src.db.models import Learning, QueryLog
@@ -53,7 +53,7 @@ async def answer_question(
     context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
 
     # Always include source links so users can verify and trace information
-    source_links = await _find_source_links(question)
+    source_links = await _find_source_links_from_results(results)
     if source_links:
         context += "\n\nSources:\n" + source_links
 
@@ -86,19 +86,24 @@ async def discover_relationships(
 
     paths = await find_paths_between(entity_a, entity_b)
 
+    search_results = None
     if not paths:
         search_results = await graphiti_search(f"{entity_a} {entity_b}", num_results=10)
         if not search_results:
             answer = f"I couldn't find any connections between '{entity_a}' and '{entity_b}'."
             await _log_query(f"connection: {entity_a} <-> {entity_b}", answer, user_id, channel_id, start)
             return answer
-        context = _format_context(_deduplicate(search_results))
+        search_results = _deduplicate(search_results)
+        context = _format_context(search_results)
     else:
         context = _format_paths(paths)
 
     question = f"What connects {entity_a} to {entity_b}?"
 
-    source_links = await _find_source_links(question, connector_only=True)
+    if search_results:
+        source_links = await _find_source_links_from_results(search_results, connector_only=True)
+    else:
+        source_links = await _find_source_links(question, connector_only=True)
     if source_links:
         context += "\n\nSource documents:\n" + source_links
 
@@ -131,7 +136,7 @@ async def catchup(
     results = _deduplicate(results)
     context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
 
-    source_links = await _find_source_links(topic, connector_only=True)
+    source_links = await _find_source_links_from_results(results, connector_only=True)
     if source_links:
         context += "\n\nSource documents:\n" + source_links
 
@@ -264,14 +269,53 @@ def _format_paths(paths: list[dict]) -> str:
     return "\n".join(lines)
 
 
+async def _find_source_links_from_results(
+    results: list[dict], limit: int = 5, connector_only: bool = False,
+) -> str:
+    """Find source links by tracing Graphiti search results back to their Learning records.
+
+    Uses episode UUIDs from the search results to look up the actual Learning records
+    that contributed each fact, ensuring source citations match the answer content.
+    """
+    # Collect all episode UUIDs from the search results
+    episode_ids: set[str] = set()
+    for r in results:
+        for ep_id in r.get("episodes", []):
+            episode_ids.add(ep_id)
+
+    if not episode_ids:
+        return ""
+
+    try:
+        # Match episode IDs against graphiti_ep_id which may be a single ID
+        # or comma-separated list (e.g. "id1,id2,id3")
+        ep_conditions = [Learning.graphiti_ep_id.contains(ep_id) for ep_id in episode_ids]
+
+        async with async_session() as session:
+            q = (
+                select(Learning)
+                .where(Learning.is_deleted.is_(False))
+                .where(Learning.source_url.isnot(None))
+                .where(Learning.source_url != "")
+                .where(or_(*ep_conditions))
+            )
+            if connector_only:
+                q = q.where(Learning.source_type.notin_(["slack", None]))
+            result = await session.execute(q)
+            learnings = result.scalars().all()
+
+        return _format_source_lines(learnings, limit)
+    except Exception:
+        logger.exception("Failed to find source links from results")
+        return ""
+
+
 async def _find_source_links(
     question: str, limit: int = 5, connector_only: bool = False,
 ) -> str:
-    """Search PostgreSQL learnings for source URLs matching the question keywords.
+    """Fallback: search PostgreSQL learnings for source URLs matching question keywords.
 
-    When *connector_only* is True, only return links from external connectors
-    (SharePoint, DevOps Wiki, etc.) — not Slack messages.  This is the default
-    for normal questions so users always get a link to the original document.
+    Used only when Graphiti search results are not available (e.g. path-based queries).
     """
     words = [w for w in question.lower().split() if len(w) > 3]
     if not words:
@@ -300,36 +344,41 @@ async def _find_source_links(
                 scored.append((hits, lr))
         scored.sort(key=lambda x: x[0], reverse=True)
 
-        seen_urls: set[str] = set()
-        lines = []
-        for _, lr in scored:
-            if len(lines) >= limit:
-                break
-            if lr.source_url in seen_urls:
-                continue
-            seen_urls.add(lr.source_url)
-
-            source_type = getattr(lr, "source_type", "slack") or "slack"
-            if source_type == "sharepoint":
-                link = f"<{lr.source_url}|{lr.author_name or 'SharePoint document'}>"
-                badge = ":page_facing_up:"
-            elif source_type == "azure_devops":
-                link = f"<{lr.source_url}|{lr.author_name or 'DevOps Wiki page'}>"
-                badge = ":book:"
-            elif source_type != "slack":
-                link = f"<{lr.source_url}|{lr.author_name or 'Source'}>"
-                badge = ":link:"
-            else:
-                link = f"<{lr.source_url}|View message>"
-                badge = ":speech_balloon:"
-            date_str = ""
-            if hasattr(lr, "created_at") and lr.created_at:
-                date_str = f" ({lr.created_at.strftime('%Y-%m-%d')})"
-            lines.append(f"- {badge} {link}{date_str}")
-        return "\n".join(lines)
+        return _format_source_lines([lr for _, lr in scored], limit)
     except Exception:
         logger.exception("Failed to find source links")
         return ""
+
+
+def _format_source_lines(learnings: list, limit: int = 5) -> str:
+    """Format Learning records into source citation lines."""
+    seen_urls: set[str] = set()
+    lines = []
+    for lr in learnings:
+        if len(lines) >= limit:
+            break
+        if lr.source_url in seen_urls:
+            continue
+        seen_urls.add(lr.source_url)
+
+        source_type = getattr(lr, "source_type", "slack") or "slack"
+        if source_type == "sharepoint":
+            link = f"<{lr.source_url}|{lr.author_name or 'SharePoint document'}>"
+            badge = ":page_facing_up:"
+        elif source_type == "azure_devops":
+            link = f"<{lr.source_url}|{lr.author_name or 'DevOps Wiki page'}>"
+            badge = ":book:"
+        elif source_type != "slack":
+            link = f"<{lr.source_url}|{lr.author_name or 'Source'}>"
+            badge = ":link:"
+        else:
+            link = f"<{lr.source_url}|View message>"
+            badge = ":speech_balloon:"
+        date_str = ""
+        if hasattr(lr, "created_at") and lr.created_at:
+            date_str = f" ({lr.created_at.strftime('%Y-%m-%d')})"
+        lines.append(f"- {badge} {link}{date_str}")
+    return "\n".join(lines)
 
 
 async def _log_query(

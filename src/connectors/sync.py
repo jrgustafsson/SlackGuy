@@ -140,7 +140,7 @@ async def _ingest_document(
 
     learning = Learning(
         id=uuid.uuid4(),
-        graphiti_ep_id=episode_ids[0] if episode_ids else "",
+        graphiti_ep_id=",".join(episode_ids) if episode_ids else "",
         original_text=text,
         scope=config.scope,
         author_id=f"connector:{config.name}",

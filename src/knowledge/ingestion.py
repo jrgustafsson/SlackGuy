@@ -90,7 +90,7 @@ async def ingest_learning(
 
     kwargs = dict(
         id=uuid.uuid4(),
-        graphiti_ep_id=episode_ids[0],
+        graphiti_ep_id=",".join(episode_ids),
         original_text=text,
         scope=scope,
         channel_id=channel_id,
@@ -146,7 +146,7 @@ async def ingest_messages(
     combined_text = "\n".join(messages)
     learning = Learning(
         id=uuid.uuid4(),
-        graphiti_ep_id=episode_ids[0] if episode_ids else "",
+        graphiti_ep_id=",".join(episode_ids) if episode_ids else "",
         original_text=combined_text,
         scope=scope,
         channel_id=channel_id,

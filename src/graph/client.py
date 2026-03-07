@@ -188,10 +188,11 @@ async def search(
             "name": edge.name if hasattr(edge, "name") else "",
             "created_at": str(edge.created_at) if hasattr(edge, "created_at") else "",
         }
-        # Include source/target entity names if available
         if hasattr(edge, "source_node_uuid"):
             entry["source_node_uuid"] = str(edge.source_node_uuid)
         if hasattr(edge, "target_node_uuid"):
             entry["target_node_uuid"] = str(edge.target_node_uuid)
+        if hasattr(edge, "episodes") and edge.episodes:
+            entry["episodes"] = list(edge.episodes)
         formatted.append(entry)
     return formatted

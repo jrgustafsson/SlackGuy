@@ -202,7 +202,7 @@ async def _sync_wiki_page(
     # Store as Learning
     learning = Learning(
         id=uuid.uuid4(),
-        graphiti_ep_id=episode_ids[0] if episode_ids else "",
+        graphiti_ep_id=",".join(episode_ids) if episode_ids else "",
         original_text=content,
         scope="global",
         author_id=f"connector:devops_wiki_{config.organization}",
