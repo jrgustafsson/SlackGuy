@@ -21,10 +21,28 @@ def get_scheduler() -> BackgroundScheduler | None:
     return _scheduler
 
 
+def _parse_project_channels() -> dict[str, str]:
+    """Parse DIGEST_PROJECT_CHANNELS='Oxiom:C0123,Cloo:C0456' into {alias: channel_id}."""
+    raw = settings.digest_project_channels
+    if not raw:
+        return {}
+    result = {}
+    for pair in raw.split(","):
+        pair = pair.strip()
+        if ":" in pair:
+            name, channel = pair.split(":", 1)
+            name, channel = name.strip(), channel.strip()
+            if name and channel:
+                result[name] = channel
+    return result
+
+
 def start_scheduler() -> BackgroundScheduler:
     global _scheduler
     scheduler = BackgroundScheduler()
     _scheduler = scheduler
+
+    has_digest = False
 
     if settings.digest_channel_id:
         scheduler.add_job(
@@ -39,6 +57,23 @@ def start_scheduler() -> BackgroundScheduler:
             settings.digest_cron_day,
             settings.digest_cron_hour,
         )
+        has_digest = True
+
+    project_channels = _parse_project_channels()
+    if project_channels:
+        scheduler.add_job(
+            weekly_project_digests,
+            "cron",
+            day_of_week=settings.digest_cron_day,
+            hour=settings.digest_cron_hour,
+            minute=5,  # 5 min after the global digest
+            id="weekly_project_digests",
+        )
+        logger.info(
+            "Per-project digests scheduled for %d projects: %s",
+            len(project_channels), list(project_channels.keys()),
+        )
+        has_digest = True
 
     scheduler.start()
     return scheduler
@@ -50,6 +85,14 @@ def weekly_digest():
         run_async(_weekly_digest_async())
     except Exception:
         logger.exception("Failed to generate weekly digest")
+
+
+def weekly_project_digests():
+    from src.async_loop import run_async
+    try:
+        run_async(_weekly_project_digests_async())
+    except Exception:
+        logger.exception("Failed to generate per-project digests")
 
 
 async def _fetch_weekly_prs(project_filter: str | None = None) -> str:
@@ -102,8 +145,8 @@ async def _fetch_weekly_prs(project_filter: str | None = None) -> str:
         await client.close()
 
 
-async def _weekly_digest_async():
-    from slack_sdk import WebClient
+async def _generate_digest(project_filter: str | None = None) -> tuple[str, int, int] | None:
+    """Generate digest text. Returns (text, learning_count, pr_count) or None if nothing to report."""
     from sqlalchemy import select
 
     one_week_ago = datetime.now(timezone.utc) - timedelta(days=7)
@@ -116,15 +159,18 @@ async def _weekly_digest_async():
         )
         learnings = list(result.scalars().all())
 
-    pr_summary = await _fetch_weekly_prs()
-    has_prs = not pr_summary.startswith("No ") and not pr_summary.startswith("Could not")
+    pr_summary = await _fetch_weekly_prs(project_filter)
+    has_prs = not pr_summary.startswith("No ") and not pr_summary.startswith("Could not") and not pr_summary.startswith("Unknown")
 
     if not learnings and not has_prs:
-        logger.info("No new learnings or PRs this week. Skipping digest.")
-        return
+        return None
 
-    entities = await get_recent_entities(days=7)
-    entity_names = [e["name"] for e in entities]
+    entity_names = []
+    try:
+        entities = await get_recent_entities(days=7)
+        entity_names = [e["name"] for e in entities]
+    except Exception:
+        logger.debug("Could not fetch recent entities for digest")
 
     learnings_text = "\n".join(
         f"- [{lr.author_name or lr.author_id}]: {lr.original_text[:200]}" for lr in learnings
@@ -149,12 +195,49 @@ async def _weekly_digest_async():
     )
 
     pr_count = pr_summary.count("  - ") if has_prs else 0
-    title = f"Weekly Progress ({len(learnings)} learnings, {pr_count} merged PRs)"
+    return digest_text, len(learnings), pr_count
 
+
+async def _weekly_digest_async():
+    from slack_sdk import WebClient
+
+    result = await _generate_digest()
+    if not result:
+        logger.info("No new learnings or PRs this week. Skipping digest.")
+        return
+
+    digest_text, learning_count, pr_count = result
     slack = WebClient(token=settings.slack_bot_token)
     slack.chat_postMessage(
         channel=settings.digest_channel_id,
-        blocks=digest_blocks(digest_text, len(learnings), pr_count),
-        text=title,
+        blocks=digest_blocks(digest_text, learning_count, pr_count),
+        text=f"Weekly Progress ({learning_count} learnings, {pr_count} merged PRs)",
     )
     logger.info("Weekly digest posted to %s", settings.digest_channel_id)
+
+
+async def _weekly_project_digests_async():
+    from slack_sdk import WebClient
+
+    project_channels = _parse_project_channels()
+    if not project_channels:
+        return
+
+    slack = WebClient(token=settings.slack_bot_token)
+
+    for project_name, channel_id in project_channels.items():
+        try:
+            result = await _generate_digest(project_filter=project_name)
+            if not result:
+                logger.info("No digest data for project '%s', skipping", project_name)
+                continue
+
+            digest_text, learning_count, pr_count = result
+            slack.chat_postMessage(
+                channel=channel_id,
+                blocks=digest_blocks(digest_text, learning_count, pr_count),
+                text=f"Weekly Progress — {project_name} ({pr_count} merged PRs)",
+            )
+            logger.info("Project digest for '%s' posted to %s", project_name, channel_id)
+        except Exception:
+            logger.exception("Failed to post digest for project '%s'", project_name)

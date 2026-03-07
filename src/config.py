@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     digest_channel_id: str = ""
     digest_cron_day: str = "mon"
     digest_cron_hour: int = 9
+    # Per-project digests: "Oxiom:C0123ABC,Cloo:C0456DEF"
+    digest_project_channels: str = ""
 
     # LLM model choices — tiered by task complexity:
     #   Gemini Flash:     entity extraction, internal scoring (cheapest, high volume)
