@@ -794,6 +794,13 @@ def _handle_pr_status(text, say, thread_ts):
     project_filter = re.sub(
         r"^(open\s+prs?|pr\s+status|pr\s+nudge|pending\s+prs?|prs?\s+to\s+review)\s*",
         "", text, flags=re.IGNORECASE,
+    ).strip()
+    # Strip filler words: "in apto project" → "apto"
+    project_filter = re.sub(
+        r"^(in|for)\s+", "", project_filter, flags=re.IGNORECASE,
+    ).strip()
+    project_filter = re.sub(
+        r"\s+(project|repo|repository)$", "", project_filter, flags=re.IGNORECASE,
     ).strip() or None
 
     try:
