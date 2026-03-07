@@ -38,11 +38,14 @@ class Settings(BaseSettings):
     digest_cron_day: str = "mon"
     digest_cron_hour: int = 9
 
-    # LLM model choices
-    intent_model: str = "claude-haiku-4-5-20251001"
-    extraction_model: str = "claude-haiku-4-5-20251001"
+    # LLM model choices — tiered by task complexity:
+    #   Claude 3 Haiku:   intent classification, internal scoring (cheapest)
+    #   Claude 3.5 Haiku: entity extraction, SQL generation (mid-tier)
+    #   Sonnet:           user-facing answers (highest quality)
+    intent_model: str = "claude-3-haiku-20240307"
+    extraction_model: str = "claude-3-5-haiku-20241022"
     synthesis_model: str = "claude-sonnet-4-20250514"
-    sql_model: str = "claude-haiku-4-5-20251001"
+    sql_model: str = "claude-3-5-haiku-20241022"
 
     # Embedding model
     embedding_model: str = "voyage-3"
