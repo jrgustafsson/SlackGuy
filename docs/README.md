@@ -63,6 +63,7 @@ pytest
 | `@bot What connects X to Y?` | Discovers relationships between entities |
 | `@bot catch me up on <topic>` | Structured briefing on a topic |
 | `@bot learn this thread` | Ingests the current thread (use inside a thread) |
+| `@bot learn from <url>` | Fetches and learns content from a URL (web, SharePoint, DevOps) |
 | `@bot action points` | Extracts action items from a thread or inline text |
 | `@bot remind me in 2h to ...` | Sets a reminder (DMs you when due) |
 | `@bot listen here` | Enables passive listening in the current channel |

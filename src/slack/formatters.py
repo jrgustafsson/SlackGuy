@@ -161,9 +161,11 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
-                    "*:thread: Learn from a thread*\n"
-                    f"Reply `{mention} learn from this thread` inside any thread to "
-                    "ingest the whole conversation — great for post-mortems and debug sessions.\n"
+                    "*:thread: Learn from threads & URLs*\n"
+                    f"• Reply `{mention} learn from this thread` inside any thread to "
+                    "ingest the whole conversation\n"
+                    f"• `{mention} learn from https://...` — ingest a web page, SharePoint doc, "
+                    "or DevOps wiki/repo file\n"
                 ),
             },
         },

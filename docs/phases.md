@@ -103,3 +103,4 @@
 - [x] Manual PR status command (`open prs`, `pr status`, `pr nudge`) with project filtering
 - [x] Clickable links to PRs, work items, and builds in bot responses
 - [x] Git repository documentation sync (selective repos, file pattern filtering, content hash change detection)
+- [x] URL learning (`learn from <url>`) with auto-detection for web pages, SharePoint documents, and Azure DevOps wiki/repo files

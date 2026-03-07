@@ -113,6 +113,29 @@ Bot: Got it! Thread with 8 messages
 
 Great for capturing post-mortems, debug sessions, and customer call notes.
 
+## Learning from a URL
+
+Fetch and ingest content from any URL — web pages, SharePoint documents, or Azure DevOps wiki/repo files:
+
+```
+User: @KnowledgeBot learn from https://dev.azure.com/org/project/_wiki/wikis/docs/42/Setup-Guide
+Bot: [fetching content...]
+Bot: Got it! Learned from URL: Wiki: Setup Guide
+     ID: abc-123 | Scope: global
+
+User: @KnowledgeBot learn from https://contoso.sharepoint.com/sites/team/Shared%20Documents/spec.pdf
+Bot: [fetching content...]
+Bot: Got it! Learned from URL: spec.pdf
+     ID: def-456 | Scope: global
+
+User: @KnowledgeBot learn from https://example.com/blog/best-practices
+Bot: [fetching content...]
+Bot: Got it! Learned from URL: best-practices
+     ID: ghi-789 | Scope: global
+```
+
+The bot auto-detects the URL type and uses the appropriate API (DevOps client for wiki/repo files, parser for documents, HTML extraction for web pages). Source citations link back to the original URL.
+
 ## Action Points
 
 Extract action items from threads or inline text:

@@ -56,6 +56,7 @@ async def ingest_learning(
     source_msg_ts: str | None = None,
     source_url: str | None = None,
     scope: str = "global",
+    source_type: str | None = None,
 ) -> Learning:
     group_id = _scope_to_group_id(scope, author_id, channel_id)
     metadata = {
@@ -87,7 +88,7 @@ async def ingest_learning(
         logger.info("Graphiti episode created: %s (group: %s, chunk %d/%d)",
                      ep_id, group_id, len(episode_ids), len(chunks))
 
-    learning = Learning(
+    kwargs = dict(
         id=uuid.uuid4(),
         graphiti_ep_id=episode_ids[0],
         original_text=text,
@@ -98,6 +99,9 @@ async def ingest_learning(
         source_msg_ts=source_msg_ts,
         source_url=source_url,
     )
+    if source_type:
+        kwargs["source_type"] = source_type
+    learning = Learning(**kwargs)
 
     async with async_session() as session:
         session.add(learning)

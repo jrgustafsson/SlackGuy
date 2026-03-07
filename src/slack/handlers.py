@@ -301,6 +301,9 @@ def _handle_message(event: dict, say, client, scope: str):
         elif intent == "COMMAND:LEARN_THREAD":
             _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_ts)
 
+        elif intent == "COMMAND:LEARN_URL":
+            _handle_learn_url(text, user_id, channel_id, scope, say, client, thread_ts)
+
         elif intent == "COMMAND:LISTEN":
             _handle_listen(channel_id, say, thread_ts)
 
@@ -979,6 +982,55 @@ def _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_
     count = len(lines)
     summary = f"Thread with {count} message{'s' if count != 1 else ''}"
     _say_blocks(say, learning_confirmation(learning, summary), thread_ts, f"Learned: {summary}")
+
+
+def _handle_learn_url(text, user_id, channel_id, scope, say, client, thread_ts):
+    """Fetch content from a URL and ingest it as a learning."""
+    from src.knowledge.url_learning import fetch_url_content
+
+    # Extract URL from the message — handle Slack's <url> wrapping
+    url_match = re.search(r"<?(?P<url>https?://[^\s>]+)>?", text)
+    if not url_match:
+        say(text="I couldn't find a URL in your message.", thread_ts=thread_ts)
+        return
+
+    url = url_match.group("url")
+    say(text=f":hourglass_flowing_sand: Fetching content from {url}...", thread_ts=thread_ts)
+
+    try:
+        content, source_type, title = _run_async(fetch_url_content(url))
+    except Exception as e:
+        logger.exception("Failed to fetch URL: %s", url)
+        _say_blocks(
+            say, error_block(f"Could not fetch content from that URL: {e}"),
+            thread_ts, "Error",
+        )
+        return
+
+    author_name = _resolve_user_name(client, user_id)
+
+    try:
+        learning = _run_async(
+            ingest_learning(
+                text=content,
+                author_id=user_id,
+                author_name=title,
+                channel_id=channel_id,
+                source_url=url,
+                scope=scope,
+                source_type=source_type,
+            )
+        )
+    except Exception:
+        logger.exception("Failed to ingest URL content: %s", url)
+        _say_blocks(
+            say, error_block("Failed to process the content from that URL."),
+            thread_ts, "Error",
+        )
+        return
+
+    summary = f"Learned from URL: {title}"
+    _say_blocks(say, learning_confirmation(learning, summary), thread_ts, summary)
 
 
 def _fetch_thread_messages(event, channel_id, client):

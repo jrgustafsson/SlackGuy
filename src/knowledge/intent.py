@@ -92,6 +92,14 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
         "description": "Ingest all messages from the current thread as a learning",
         "examples": ["learn this thread", "save this thread"],
     },
+    "LEARN_URL": {
+        "patterns": [r"^(learn|save|ingest|read)\s+(from\s+)?<?https?://"],
+        "description": "Fetch and learn content from a URL (web page, SharePoint, or DevOps)",
+        "examples": [
+            "learn from https://example.com/doc",
+            "read https://dev.azure.com/org/project/_wiki/...",
+        ],
+    },
     "LISTEN": {
         "patterns": [r"^listen\s+here\b"],
         "description": "Enable passive listening in this channel",
@@ -235,6 +243,7 @@ _COMMAND_KEYWORD_RE = re.compile(
     r"|listen\s+here|stop\s+listening"
     r"|remind\s+me"
     r"|learn\s+(from\s+)?(this\s+)?thread"
+    r"|(learn|save|ingest|read)\s+(from\s+)?https?://"
     r"|export"
     r"|create\s+(task|bug|issue|user\s*story|feature)"
     r")\b",

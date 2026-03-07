@@ -1,0 +1,281 @@
+"""Fetch and ingest content from URLs (web pages, SharePoint, Azure DevOps)."""
+
+import base64
+import logging
+import re
+from urllib.parse import urlparse, unquote
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+_MIN_TEXT_LENGTH = 50
+_MAX_CONTENT_LENGTH = 100_000  # 100 KB of text max
+
+# Patterns to identify Azure DevOps URLs
+_DEVOPS_WIKI_RE = re.compile(
+    r"dev\.azure\.com/(?P<org>[^/]+)/(?P<project>[^/]+)/_wiki/wikis/(?P<wiki>[^/]+)/\d+/(?P<page>.+)",
+)
+_DEVOPS_REPO_RE = re.compile(
+    r"dev\.azure\.com/(?P<org>[^/]+)/(?P<project>[^/]+)/_git/(?P<repo>[^?/]+).*[?&]path=(?P<path>[^&]+)",
+)
+# SharePoint patterns
+_SHAREPOINT_RE = re.compile(r"\.sharepoint\.com/")
+
+# File extensions that the bot can meaningfully read
+_TEXT_EXTENSIONS = {
+    ".md", ".txt", ".rst", ".csv", ".log", ".json", ".xml", ".yaml", ".yml",
+    ".toml", ".ini", ".cfg", ".conf", ".env",
+    # Code files
+    ".c", ".h", ".cpp", ".hpp", ".cs", ".java", ".py", ".rb", ".go", ".rs",
+    ".ts", ".js", ".tsx", ".jsx", ".vue", ".svelte",
+    ".html", ".css", ".scss", ".less",
+    ".sh", ".bash", ".ps1", ".bat", ".cmd",
+    ".sql", ".graphql",
+    ".proto", ".tf", ".hcl",
+    ".dockerfile",
+}
+_BINARY_DOC_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".pptx"}
+
+
+def _detect_url_type(url: str) -> str:
+    """Classify a URL as 'devops_wiki', 'devops_repo', 'sharepoint', or 'web'."""
+    if _DEVOPS_WIKI_RE.search(url):
+        return "devops_wiki"
+    if _DEVOPS_REPO_RE.search(url):
+        return "devops_repo"
+    if _SHAREPOINT_RE.search(url):
+        return "sharepoint"
+    return "web"
+
+
+def _get_extension(path: str) -> str:
+    """Extract the file extension from a path."""
+    path = path.split("?")[0].split("#")[0]
+    if "." in path.rsplit("/", 1)[-1]:
+        return "." + path.rsplit(".", 1)[-1].lower()
+    return ""
+
+
+def _strip_html(html: str) -> str:
+    """Basic HTML to text conversion — strip tags, decode entities."""
+    text = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", html, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"<(br|p|div|h[1-6]|li|tr)[^>]*>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+    text = text.replace("&quot;", '"').replace("&#39;", "'").replace("&nbsp;", " ")
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = re.sub(r"[ \t]+", " ", text)
+    return text.strip()
+
+
+async def fetch_url_content(url: str) -> tuple[str, str, str]:
+    """Fetch content from a URL.
+
+    Returns (text_content, source_type, display_title).
+    Raises on failure.
+    """
+    url_type = _detect_url_type(url)
+    logger.info("URL learning: type=%s, url=%s", url_type, url[:120])
+
+    if url_type == "devops_wiki":
+        return await _fetch_devops_wiki(url)
+    elif url_type == "devops_repo":
+        return await _fetch_devops_repo(url)
+    elif url_type == "sharepoint":
+        return await _fetch_sharepoint(url)
+    else:
+        return await _fetch_web_page(url)
+
+
+async def _fetch_devops_wiki(url: str) -> tuple[str, str, str]:
+    """Fetch a DevOps wiki page via the API."""
+    from src.devops import get_config
+    from src.devops.client import DevOpsClient
+
+    m = _DEVOPS_WIKI_RE.search(url)
+    if not m:
+        raise ValueError("Could not parse DevOps wiki URL")
+
+    config = get_config()
+    if not config:
+        raise ValueError("Azure DevOps is not configured")
+
+    project = m.group("project")
+    wiki_id = m.group("wiki")
+    page_path = "/" + unquote(m.group("page")).replace("-", " ")
+
+    client = DevOpsClient(config)
+    try:
+        await client.authenticate()
+        content = await client.get_wiki_page_content(project, wiki_id, page_path)
+    finally:
+        await client.close()
+
+    if len(content.strip()) < _MIN_TEXT_LENGTH:
+        raise ValueError(f"Wiki page has too little content ({len(content.strip())} chars)")
+
+    title = page_path.rsplit("/", 1)[-1].strip()
+    return content[:_MAX_CONTENT_LENGTH], "azure_devops", f"Wiki: {title}"
+
+
+async def _fetch_devops_repo(url: str) -> tuple[str, str, str]:
+    """Fetch a file from a DevOps Git repo via the API."""
+    from src.devops import get_config
+    from src.devops.client import DevOpsClient
+
+    m = _DEVOPS_REPO_RE.search(url)
+    if not m:
+        raise ValueError("Could not parse DevOps repo URL")
+
+    config = get_config()
+    if not config:
+        raise ValueError("Azure DevOps is not configured")
+
+    project = m.group("project")
+    repo = m.group("repo")
+    path = unquote(m.group("path"))
+
+    ext = _get_extension(path)
+    if ext in _BINARY_DOC_EXTENSIONS:
+        # Binary docs need raw bytes + parser
+        content = await _fetch_devops_repo_binary(config, project, repo, path, ext)
+    else:
+        client = DevOpsClient(config)
+        try:
+            await client.authenticate()
+            content = await client.get_repo_file_content(project, repo, path)
+        finally:
+            await client.close()
+
+    if len(content.strip()) < _MIN_TEXT_LENGTH:
+        raise ValueError(f"File has too little content ({len(content.strip())} chars)")
+
+    return content[:_MAX_CONTENT_LENGTH], "azure_devops", f"{repo}/{path.lstrip('/')}"
+
+
+async def _fetch_devops_repo_binary(config, project, repo, path, ext) -> str:
+    """Fetch a binary file from DevOps repo and parse it."""
+    from src.devops.client import DevOpsClient, DEVOPS_BASE, API_VERSION
+    from src.connectors.parser import parse_document
+
+    client = DevOpsClient(config)
+    try:
+        await client.authenticate()
+        http = client._get_client()
+        url = (
+            f"{DEVOPS_BASE}/{config.organization}/{project}"
+            f"/_apis/git/repositories/{repo}/items"
+        )
+        resp = await http.get(
+            url,
+            params={"path": path, "api-version": API_VERSION},
+            headers={"Accept": "application/octet-stream"},
+        )
+        resp.raise_for_status()
+        return parse_document(resp.content, ext)
+    finally:
+        await client.close()
+
+
+async def _fetch_sharepoint(url: str) -> tuple[str, str, str]:
+    """Fetch a SharePoint document using the Graph API shares endpoint."""
+    from src.connectors.config import load_configs
+    from src.connectors.parser import parse_document
+
+    # Find a SharePoint connector config to authenticate with
+    configs = load_configs()
+    sp_config = next((c for c in configs if c.type == "sharepoint"), None)
+    if not sp_config:
+        logger.info("No SharePoint connector configured, falling back to plain HTTP fetch")
+        return await _fetch_web_page(url, source_type="sharepoint")
+
+    # Authenticate via MSAL (same as SharePointConnector)
+    import msal
+    app = msal.ConfidentialClientApplication(
+        client_id=sp_config.client_id,
+        client_credential=sp_config.client_secret,
+        authority=f"https://login.microsoftonline.com/{sp_config.tenant_id}",
+    )
+    result = app.acquire_token_for_client(scopes=["https://graph.microsoft.com/.default"])
+    if "access_token" not in result:
+        raise ValueError(f"SharePoint auth failed: {result.get('error_description', 'unknown')}")
+
+    token = result["access_token"]
+
+    # Use the shares API: encode URL as sharing token
+    # https://learn.microsoft.com/en-us/graph/api/shares-get
+    encoded = base64.urlsafe_b64encode(url.encode()).decode().rstrip("=")
+    share_token = f"u!{encoded}"
+
+    async with httpx.AsyncClient(
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=60.0,
+        follow_redirects=True,
+    ) as client:
+        # Get the drive item metadata
+        meta_url = f"https://graph.microsoft.com/v1.0/shares/{share_token}/driveItem"
+        meta_resp = await client.get(meta_url)
+        meta_resp.raise_for_status()
+        metadata = meta_resp.json()
+
+        file_name = metadata.get("name", "document")
+        ext = _get_extension(file_name)
+
+        # Download the content
+        content_url = f"https://graph.microsoft.com/v1.0/shares/{share_token}/driveItem/content"
+        resp = await client.get(content_url)
+        resp.raise_for_status()
+
+    # Parse based on file type
+    if ext in _BINARY_DOC_EXTENSIONS:
+        text = parse_document(resp.content, ext)
+    elif ext in _TEXT_EXTENSIONS:
+        text = resp.content.decode("utf-8", errors="replace")
+    else:
+        content_type = resp.headers.get("content-type", "")
+        if "html" in content_type.lower():
+            text = _strip_html(resp.text)
+        else:
+            text = resp.content.decode("utf-8", errors="replace")
+
+    if len(text.strip()) < _MIN_TEXT_LENGTH:
+        raise ValueError(f"Document has too little content ({len(text.strip())} chars)")
+
+    return text[:_MAX_CONTENT_LENGTH], "sharepoint", file_name
+
+
+async def _fetch_web_page(url: str, source_type: str = "web") -> tuple[str, str, str]:
+    """Fetch a web page and extract text content."""
+    async with httpx.AsyncClient(follow_redirects=True, timeout=30.0) as client:
+        resp = await client.get(url)
+        resp.raise_for_status()
+
+    content_type = resp.headers.get("content-type", "")
+    ext = _get_extension(url)
+
+    # Handle binary document types via existing parser
+    if ext in _BINARY_DOC_EXTENSIONS or "application/pdf" in content_type:
+        from src.connectors.parser import parse_document
+        parse_ext = ext if ext in _BINARY_DOC_EXTENSIONS else ".pdf"
+        text = parse_document(resp.content, parse_ext)
+    elif "application/vnd.openxmlformats-officedocument.wordprocessingml" in content_type:
+        from src.connectors.parser import parse_document
+        text = parse_document(resp.content, ".docx")
+    elif ext in _TEXT_EXTENSIONS:
+        text = resp.text
+    elif "text/plain" in content_type or "text/markdown" in content_type:
+        text = resp.text
+    elif "text/html" in content_type or "html" in content_type.lower():
+        text = _strip_html(resp.text)
+    else:
+        text = resp.text
+
+    if len(text.strip()) < _MIN_TEXT_LENGTH:
+        raise ValueError(f"Page has too little content ({len(text.strip())} chars)")
+
+    parsed = urlparse(url)
+    path = unquote(parsed.path).rstrip("/")
+    title = path.rsplit("/", 1)[-1] if path else parsed.netloc
+
+    return text[:_MAX_CONTENT_LENGTH], source_type, title
