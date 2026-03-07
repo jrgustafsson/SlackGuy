@@ -9,6 +9,7 @@ logger = logging.getLogger(__name__)
 
 # Order matters: more specific patterns first
 COMMAND_PATTERNS = [
+    (r"^create\s+(task|bug|issue|user\s*story|feature)\s*:", "CREATE_DEVOPS"),
     (r"^query\s+\w+\s*:", "QUERY_DB"),
     (r"^(update|edit)\s+learning\b", "UPDATE"),
     (r"^delete\s+learning\b", "DELETE"),

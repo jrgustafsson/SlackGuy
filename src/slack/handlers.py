@@ -46,6 +46,9 @@ CATCHUP_RE = re.compile(r'catch\s*(?:me\s+)?up\s+(?:on\s+)?"?(.+?)"?\s*$', re.IG
 CONNECT_RE = re.compile(
     r"what\s+connects?\s+(.+?)\s+(?:to|and|with)\s+(.+?)[\?\s]*$", re.IGNORECASE
 )
+CREATE_DEVOPS_RE = re.compile(
+    r"^create\s+(task|bug|issue|user\s*story|feature)\s*:\s*(.+)$", re.IGNORECASE | re.DOTALL
+)
 
 
 def _clean_message(text: str) -> str:
@@ -184,6 +187,9 @@ def _handle_message(event: dict, say, client, scope: str):
 
         elif intent == "COMMAND:EXPORT":
             _handle_export(user_id, say, thread_ts)
+
+        elif intent == "COMMAND:CREATE_DEVOPS":
+            _handle_create_devops(text, user_id, say, thread_ts)
 
         elif intent == "COMMAND:QUERY_DB":
             handled = _try_db_question(text, user_id, channel_id, say, thread_ts)
@@ -452,6 +458,95 @@ def _try_devops_question(text, user_id, channel_id, say, thread_ts) -> bool:
     except Exception:
         logger.exception("DevOps query failed")
         return False
+
+
+def _handle_create_devops(text, user_id, say, thread_ts):
+    """Create a work item in Azure DevOps."""
+    from src.devops import get_config
+    from src.devops.client import DevOpsClient
+
+    config = get_config()
+    if not config:
+        say(text="Azure DevOps is not configured.", thread_ts=thread_ts)
+        return
+
+    match = CREATE_DEVOPS_RE.match(text)
+    if not match:
+        say(
+            text=(
+                "Usage: `create task: Title of the task`\n"
+                "Supported types: `task`, `bug`, `issue`, `user story`, `feature`\n"
+                "You can add details on the next line:\n"
+                "```create bug: Login page crashes\n"
+                "Steps to reproduce: open Safari, click login...```"
+            ),
+            thread_ts=thread_ts,
+        )
+        return
+
+    raw_type = match.group(1).strip().lower()
+    body = match.group(2).strip()
+
+    # Map friendly names to Azure DevOps work item types
+    type_map = {
+        "task": "Task",
+        "bug": "Bug",
+        "issue": "Issue",
+        "user story": "User Story",
+        "userstory": "User Story",
+        "feature": "Feature",
+    }
+    wi_type = type_map.get(raw_type, "Task")
+
+    # Split title from description (first line = title, rest = description)
+    lines = body.split("\n", 1)
+    title = lines[0].strip()
+    description = lines[1].strip() if len(lines) > 1 else ""
+
+    if not title:
+        say(text="Please provide a title after the colon.", thread_ts=thread_ts)
+        return
+
+    project = config.projects[0]
+    say(text=f":rocket: Creating {wi_type} in {project}...", thread_ts=thread_ts)
+
+    try:
+        client = DevOpsClient(config)
+        _run_async(client.authenticate())
+        result = _run_async(client.create_work_item(
+            project=project,
+            work_item_type=wi_type,
+            title=title,
+            description=description,
+        ))
+        _run_async(client.close())
+
+        wi_id = result.get("id", "?")
+        wi_url = result.get("_links", {}).get("html", {}).get("href", "")
+
+        if not wi_url:
+            # Build URL manually as fallback
+            org = config.organization
+            wi_url = f"https://dev.azure.com/{org}/{project}/_workitems/edit/{wi_id}"
+
+        response = (
+            f":white_check_mark: *{wi_type} #{wi_id}* created in {project}\n"
+            f"*Title:* {title}\n"
+        )
+        if description:
+            desc_preview = description[:200] + ("..." if len(description) > 200 else "")
+            response += f"*Description:* {desc_preview}\n"
+        response += f"\n<{wi_url}|:link: Open in Azure DevOps> to assign, set priority, and add details."
+
+        say(text=response, thread_ts=thread_ts)
+        logger.info("DevOps: created %s #%s in %s", wi_type, wi_id, project)
+
+    except Exception:
+        logger.exception("Failed to create DevOps work item")
+        say(
+            text=":warning: Failed to create work item. Check bot logs and ensure the PAT has *Work Items: Read & Write* permission.",
+            thread_ts=thread_ts,
+        )
 
 
 def _handle_list(text, user_id, channel_id, say, thread_ts):

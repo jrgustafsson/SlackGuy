@@ -123,6 +123,40 @@ class DevOpsClient:
         )
         return await self.query_work_items(project, wiql, top)
 
+    async def create_work_item(
+        self,
+        project: str,
+        work_item_type: str,
+        title: str,
+        description: str = "",
+        assigned_to: str = "",
+        tags: str = "",
+    ) -> dict:
+        """Create a work item (Task, Bug, User Story, etc.) via JSON Patch."""
+        client = self._get_client()
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/wit/workitems/${work_item_type}"
+        )
+        ops = [
+            {"op": "add", "path": "/fields/System.Title", "value": title},
+        ]
+        if description:
+            ops.append({"op": "add", "path": "/fields/System.Description", "value": description})
+        if assigned_to:
+            ops.append({"op": "add", "path": "/fields/System.AssignedTo", "value": assigned_to})
+        if tags:
+            ops.append({"op": "add", "path": "/fields/System.Tags", "value": tags})
+
+        resp = await client.patch(
+            url,
+            json=ops,
+            params={"api-version": API_VERSION},
+            headers={"Content-Type": "application/json-patch+json"},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
     # ── Pull Requests ───────────────────────────────────────────────────
 
     async def get_pull_requests(

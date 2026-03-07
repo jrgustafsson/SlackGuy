@@ -225,6 +225,11 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                     f"• `{mention} Any failed pipelines?`\n"
                     f"• `{mention} What's in the current sprint?`\n"
                     f"• `{mention} Show open bugs`\n"
+                    f"Create work items directly:\n"
+                    f"• `{mention} create task: Fix sensor timeout in GW-04`\n"
+                    f"• `{mention} create bug: Login crashes on Safari`\n"
+                    "Supports: `task`, `bug`, `issue`, `user story`, `feature`.\n"
+                    "Add details on the next line for a description.\n"
                 ),
             },
         },
