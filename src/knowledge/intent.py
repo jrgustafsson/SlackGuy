@@ -184,7 +184,7 @@ QUESTION_RE = re.compile(
     r"^("
     r"(what|who|where|when|why|how|which|is|are|do|does|did|can|could|will|would|should|has|have)\s+"
     r"|tell\s+me\s+(about|more)\s+"
-    r"|show\s+me\s+"
+    r"|show\s+(me\s+)?"
     r"|describe\s+"
     r"|explain\s+"
     r"|any\s+(info|information|details|knowledge)\s+(on|about)\s+"
@@ -294,6 +294,9 @@ def classify_intent(message: str) -> str:
         return "THANKS"
     if "QUESTION" in result:
         return "QUESTION"
+    if "LEARNING" in result:
+        return "LEARNING"
 
-    # Default: treat as LEARNING (the LLM said LEARNING or something unexpected)
-    return "LEARNING"
+    # Default: if the LLM returned empty or unrecognized, prefer QUESTION
+    logger.info("Intent: QUESTION (LLM fallback, raw=%r) for: %s", result, cleaned[:80])
+    return "QUESTION"
