@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     # PR review nudge schedule (weekdays)
     pr_nudge_hour: int = 10
     pr_nudge_minute: int = 30
+    pr_nudge_min_age_hours: int = 48
 
     # LLM model choices — tiered by task complexity:
     #   Gemini Flash:     entity extraction, internal scoring (cheapest, high volume)

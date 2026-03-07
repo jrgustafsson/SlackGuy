@@ -77,5 +77,5 @@
 - [x] Weekly progress briefing combining merged PRs + learnings + entities
 - [x] Manual digest trigger (`@bot digest` / `weekly briefing`)
 - [x] Per-project scheduled digests to separate Slack channels
-- [x] Daily PR review nudges to project channels (weekdays)
+- [x] Daily PR review nudges to project channels (weekdays, excludes drafts and PRs < 48h old)
 - [x] Updated model defaults to Claude Haiku 4.5 and Sonnet 4.6

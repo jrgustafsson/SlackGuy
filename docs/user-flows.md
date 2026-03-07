@@ -243,7 +243,7 @@ Bot (in #oxiom, 10:30 AM): Open PRs — Oxiom (3)
   Reviewers: (none)
 ```
 
-Each PR shows title with link, branch, author, age, and reviewers. Channels with no open PRs are silently skipped.
+Each PR shows title with link, branch, author, age, and reviewers. Draft PRs are excluded, and only PRs older than 48 hours are shown (configurable via `PR_NUDGE_MIN_AGE_HOURS`). Channels with no matching PRs are silently skipped.
 
 Configure the time via `PR_NUDGE_HOUR` and `PR_NUDGE_MINUTE` (defaults: 10:30 UTC).
 

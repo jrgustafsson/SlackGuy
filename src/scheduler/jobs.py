@@ -295,6 +295,15 @@ async def _pr_review_nudge_async():
                     continue
 
                 prs = await client.get_pull_requests(resolved, status="active")
+                # Exclude drafts and PRs younger than the cutoff (default 48h)
+                cutoff = datetime.now(timezone.utc) - timedelta(
+                    hours=settings.pr_nudge_min_age_hours
+                )
+                prs = [
+                    pr for pr in prs
+                    if not pr.get("isDraft", False)
+                    and pr.get("creationDate", "") < cutoff.strftime("%Y-%m-%dT%H:%M:%S")
+                ]
                 if not prs:
                     logger.info("PR nudge: no open PRs for '%s'", project_name)
                     continue
