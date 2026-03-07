@@ -985,29 +985,57 @@ def _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_
 
 
 def _handle_learn_url(text, user_id, channel_id, scope, say, client, thread_ts):
-    """Fetch content from a URL and ingest it as a learning."""
-    from src.knowledge.url_learning import fetch_url_content
-
-    # Extract URL from the message — handle Slack's <url> wrapping
-    url_match = re.search(r"<?(?P<url>https?://[^\s>]+)>?", text)
-    if not url_match:
+    """Fetch content from one or more URLs and ingest as learnings."""
+    # Extract all URLs — handle Slack's <url> wrapping and comma/space separation
+    urls = re.findall(r"<?(?P<url>https?://[^\s>,]+)>?", text)
+    if not urls:
         say(text="I couldn't find a URL in your message.", thread_ts=thread_ts)
         return
 
-    url = url_match.group("url")
-    say(text=f":hourglass_flowing_sand: Fetching content from {url}...", thread_ts=thread_ts)
+    if len(urls) == 1:
+        _learn_single_url(urls[0], user_id, channel_id, scope, say, thread_ts)
+    else:
+        say(text=f":hourglass_flowing_sand: Fetching content from {len(urls)} URLs...", thread_ts=thread_ts)
+        successes = []
+        failures = []
+        for url in urls:
+            result = _learn_single_url(url, user_id, channel_id, scope, say=None, thread_ts=None)
+            if result:
+                successes.append(result)
+            else:
+                failures.append(url)
+
+        lines = []
+        for title, learning_id in successes:
+            lines.append(f":white_check_mark: {title} (ID: `{str(learning_id)[:8]}`)")
+        for url in failures:
+            lines.append(f":x: {url}")
+        summary = f"Learned from {len(successes)}/{len(urls)} URLs"
+        if failures:
+            summary += f" ({len(failures)} failed)"
+        say(text=f"*{summary}*\n" + "\n".join(lines), thread_ts=thread_ts)
+
+
+def _learn_single_url(url, user_id, channel_id, scope, say, thread_ts):
+    """Fetch and ingest a single URL. Returns (title, learning_id) on success, None on failure.
+
+    When *say* is provided, posts progress/error messages directly (single-URL mode).
+    """
+    from src.knowledge.url_learning import fetch_url_content
+
+    if say:
+        say(text=f":hourglass_flowing_sand: Fetching content from {url}...", thread_ts=thread_ts)
 
     try:
         content, source_type, title = _run_async(fetch_url_content(url))
     except Exception as e:
         logger.exception("Failed to fetch URL: %s", url)
-        _say_blocks(
-            say, error_block(f"Could not fetch content from that URL: {e}"),
-            thread_ts, "Error",
-        )
-        return
-
-    author_name = _resolve_user_name(client, user_id)
+        if say:
+            _say_blocks(
+                say, error_block(f"Could not fetch content from that URL: {e}"),
+                thread_ts, "Error",
+            )
+        return None
 
     try:
         learning = _run_async(
@@ -1023,14 +1051,18 @@ def _handle_learn_url(text, user_id, channel_id, scope, say, client, thread_ts):
         )
     except Exception:
         logger.exception("Failed to ingest URL content: %s", url)
-        _say_blocks(
-            say, error_block("Failed to process the content from that URL."),
-            thread_ts, "Error",
-        )
-        return
+        if say:
+            _say_blocks(
+                say, error_block("Failed to process the content from that URL."),
+                thread_ts, "Error",
+            )
+        return None
 
-    summary = f"Learned from URL: {title}"
-    _say_blocks(say, learning_confirmation(learning, summary), thread_ts, summary)
+    if say:
+        summary = f"Learned from URL: {title}"
+        _say_blocks(say, learning_confirmation(learning, summary), thread_ts, summary)
+
+    return (title, learning.id)
 
 
 def _fetch_thread_messages(event, channel_id, client):
