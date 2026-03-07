@@ -61,7 +61,8 @@ Create a weekly progress briefing that:
 1. Summarizes what each project accomplished this week (based on merged PRs)
 2. Highlights key team learnings and insights
 3. Notes any connections between development work and learnings
-Keep it concise — aim for a quick 2-minute read."""
+IMPORTANT: Keep it SHORT. Max ~1500 characters. Use terse bullet points, not full sentences.
+Group PRs by theme/area, don't list every PR individually."""
 
 CATCHUP_SYSTEM = """You are a team knowledge assistant helping someone catch up on a topic.
 Create a comprehensive but readable briefing organized by subtopic.

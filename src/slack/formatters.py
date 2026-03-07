@@ -338,6 +338,28 @@ def db_result_blocks(answer: str, db_name: str, row_count: int) -> list[dict]:
     return blocks
 
 
+def _split_text_blocks(text: str, max_chars: int = 2900) -> list[dict]:
+    """Split long text into multiple Slack section blocks (max 3000 chars each)."""
+    blocks = []
+    while text:
+        if len(text) <= max_chars:
+            blocks.append({
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": text},
+            })
+            break
+        # Find a good split point (newline near the limit)
+        split_at = text.rfind("\n", 0, max_chars)
+        if split_at <= 0:
+            split_at = max_chars
+        blocks.append({
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": text[:split_at]},
+        })
+        text = text[split_at:].lstrip("\n")
+    return blocks
+
+
 def digest_blocks(digest_text: str, count: int, pr_count: int = 0) -> list[dict]:
     parts = []
     if count:
@@ -345,13 +367,11 @@ def digest_blocks(digest_text: str, count: int, pr_count: int = 0) -> list[dict]
     if pr_count:
         parts.append(f"{pr_count} merged PRs")
     title = f"Weekly Progress ({', '.join(parts)})" if parts else "Weekly Progress"
-    return [
+    blocks = [
         {
             "type": "header",
             "text": {"type": "plain_text", "text": title},
         },
-        {
-            "type": "section",
-            "text": {"type": "mrkdwn", "text": digest_text},
-        },
     ]
+    blocks.extend(_split_text_blocks(digest_text))
+    return blocks

@@ -127,8 +127,14 @@ async def _weekly_digest_async():
     entity_names = [e["name"] for e in entities]
 
     learnings_text = "\n".join(
-        f"- [{lr.author_name or lr.author_id}]: {lr.original_text}" for lr in learnings
+        f"- [{lr.author_name or lr.author_id}]: {lr.original_text[:200]}" for lr in learnings
     ) if learnings else "No new learnings this week."
+
+    # Cap input size to avoid huge prompts
+    if len(pr_summary) > 15000:
+        pr_summary = pr_summary[:15000] + "\n... (truncated)"
+    if len(learnings_text) > 10000:
+        learnings_text = learnings_text[:10000] + "\n... (truncated)"
 
     digest_text = chat(
         DIGEST_PROMPT.format(
@@ -139,7 +145,7 @@ async def _weekly_digest_async():
         ),
         system=DIGEST_SYSTEM,
         model=settings.synthesis_model,
-        max_tokens=2500,
+        max_tokens=1500,
     )
 
     pr_count = pr_summary.count("  - ") if has_prs else 0
