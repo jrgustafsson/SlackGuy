@@ -59,6 +59,7 @@ def _cacheable_system(system: str) -> list[dict]:
 
 def _gemini_chat_sync(
     prompt: str, system: str, model: str, max_tokens: int, temperature: float,
+    stop_sequences: list[str] | None = None,
 ) -> str:
     """Synchronous Gemini chat via google-genai."""
     from google.genai import types
@@ -70,15 +71,19 @@ def _gemini_chat_sync(
         contents.append(types.Content(role="model", parts=[types.Part.from_text(text="Understood.")]))
     contents.append(types.Content(role="user", parts=[types.Part.from_text(text=prompt)]))
 
+    config_kwargs: dict = {
+        "temperature": temperature,
+        "max_output_tokens": max_tokens,
+    }
+    if stop_sequences:
+        config_kwargs["stop_sequences"] = stop_sequences
+
     for attempt in range(MAX_RETRIES):
         try:
             response = client.models.generate_content(
                 model=model,
                 contents=contents,
-                config=types.GenerateContentConfig(
-                    temperature=temperature,
-                    max_output_tokens=max_tokens,
-                ),
+                config=types.GenerateContentConfig(**config_kwargs),
             )
             return getattr(response, "text", "") or ""
         except Exception as e:
@@ -100,7 +105,7 @@ def chat(
 ) -> str:
     resolved_model = model or settings.synthesis_model
     if _is_gemini(resolved_model):
-        return _gemini_chat_sync(prompt, system, resolved_model, max_tokens, temperature)
+        return _gemini_chat_sync(prompt, system, resolved_model, max_tokens, temperature, stop_sequences)
 
     client = get_client()
     messages = [{"role": "user", "content": prompt}]
@@ -142,7 +147,7 @@ def chat(
         except (anthropic.BadRequestError, anthropic.APIStatusError) as e:
             if _is_usage_limit_error(e) and settings.google_api_key:
                 logger.warning("Anthropic usage limit hit, falling back to Gemini (%s)", GEMINI_FALLBACK_MODEL)
-                return _gemini_chat_sync(prompt, system, GEMINI_FALLBACK_MODEL, max_tokens, temperature)
+                return _gemini_chat_sync(prompt, system, GEMINI_FALLBACK_MODEL, max_tokens, temperature, stop_sequences)
             raise
 
 
