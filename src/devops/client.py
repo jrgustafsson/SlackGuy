@@ -161,11 +161,24 @@ class DevOpsClient:
         return await self.query_work_items(project, wiql, top)
 
     async def get_sprint_work_items(self, project: str, top: int = 50) -> list[dict]:
+        # Discover current iterations across all teams (multi-board support)
+        try:
+            paths = await self.get_current_iterations(project)
+        except Exception:
+            logger.debug("Could not list teams for %s, falling back to @CurrentIteration", project)
+            paths = []
+
+        if paths:
+            path_list = ", ".join(f"'{p}'" for p in paths)
+            iter_clause = f"[System.IterationPath] IN ({path_list})"
+        else:
+            iter_clause = "[System.IterationPath] = @CurrentIteration"
+
         wiql = (
-            "SELECT [System.Id] FROM WorkItems "
-            "WHERE [System.State] NOT IN ('Closed', 'Done', 'Removed') "
-            "AND [System.IterationPath] = @CurrentIteration "
-            "ORDER BY [System.ChangedDate] DESC"
+            f"SELECT [System.Id] FROM WorkItems "
+            f"WHERE [System.State] NOT IN ('Closed', 'Done', 'Removed') "
+            f"AND {iter_clause} "
+            f"ORDER BY [System.ChangedDate] DESC"
         )
         return await self.query_work_items(project, wiql, top)
 
