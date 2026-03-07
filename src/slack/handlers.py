@@ -329,7 +329,10 @@ def _handle_message(event: dict, say, client, scope: str):
 
         else:
             # Default: treat as a learning (LEARNING, UNKNOWN, or anything else)
-            _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts, client)
+            # Strip meta-instructions like "can you save that?" from the learning text
+            from src.knowledge.intent import strip_learning_meta
+            learning_text = strip_learning_meta(text)
+            _handle_learning(learning_text, user_id, channel_id, msg_ts, scope, say, thread_ts, client)
 
     except Exception:
         logger.exception("Error handling message")

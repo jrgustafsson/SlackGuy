@@ -59,6 +59,27 @@ QUESTION_RE = re.compile(
 # Also treat messages ending with ? as questions
 QUESTION_MARK_RE = re.compile(r"\?\s*$")
 
+# Detect a learning wrapped in a meta-instruction like:
+#   "Acme uses quarterly billing, can you save that?"
+#   "The deploy runs at 3am. Please remember this."
+#   "GW-04 firmware is 2.1 — add this to the knowledge base"
+# These should be treated as LEARNINGs, not QUESTIONs.
+LEARNING_META_RE = re.compile(
+    r"[,.\-—;]\s*"
+    r"(?:can you |could you |please )?"
+    r"(?:save|store|remember|record|add|log|note|learn|keep|ingest)"
+    r"\s+(?:this|that|it)"
+    r"(?:\s+(?:to |in |into )?(?:the )?"
+    r"(?:knowledge\s*(?:base|graph|db)|kb|database|db|learnings?))?"
+    r"(?:\s+please)?"
+    r"[.!?\s]*$",
+    re.IGNORECASE,
+)
+
+def strip_learning_meta(message: str) -> str:
+    """Remove trailing meta-instruction from a learning message."""
+    return LEARNING_META_RE.sub("", message).strip()
+
 
 def classify_intent(message: str) -> str:
     cleaned = message.strip().lower()
@@ -73,6 +94,12 @@ def classify_intent(message: str) -> str:
         if re.match(pattern, cleaned):
             logger.info("Intent: COMMAND:%s (regex match: %s) for: %s", cmd, pattern, cleaned[:80])
             return f"COMMAND:{cmd}"
+
+    # Detect learnings wrapped in meta-instructions before question detection,
+    # so "Acme uses billing X, can you save that?" becomes LEARNING not QUESTION.
+    if LEARNING_META_RE.search(cleaned):
+        logger.info("Intent: LEARNING (meta-instruction detected) for: %s", cleaned[:80])
+        return "LEARNING"
 
     # Fast question detection — avoids LLM call for obvious retrieval requests
     if QUESTION_RE.match(cleaned) or QUESTION_MARK_RE.search(cleaned):
