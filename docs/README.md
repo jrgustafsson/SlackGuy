@@ -29,8 +29,9 @@ pytest
 
 ## Key Features
 
-- **Log knowledge** — mention the bot with any fact, insight, or update
+- **Log knowledge** — mention the bot with any fact, insight, or update (also detects implicit saves like "save that" or "remember this")
 - **Ask questions** — get AI-synthesized answers with source links and dates
+- **Thread conversations** — continue chatting in a thread without @mentioning the bot (stays quiet in 3-way conversations)
 - **Force knowledge base** — prefix with `kb:` to skip external DB routing
 - **Discover relationships** — "What connects Acme to gateway failures?"
 - **Catch up on topics** — get a structured briefing on any subject
@@ -44,9 +45,10 @@ pytest
 - **Project aliases** — map friendly product names to internal DevOps project names (e.g. Oxiom → globalConnectivity)
 - **Full CRUD** — list, search, update, and delete learnings
 - **Stats, sources & export** — knowledge base metrics, synced document overview, and JSON export
-- **Weekly progress briefing** — automatic summary combining merged PRs and new learnings, grouped by project
+- **Weekly progress briefing** — automatic summary combining merged PRs, new learnings, and sprint goal progress, grouped by project
 - **Goal / Epic progress** — track sprint progress against Azure DevOps Epics with completion %, remaining items, and linked PRs
-- **PR review nudges** — daily open PR reminders posted to project channels on weekdays
+- **Per-project digests** — send separate briefings per project to different Slack channels via `DIGEST_PROJECT_CHANNELS`
+- **PR review nudges** — daily open PR reminders posted to project channels on weekdays (uses `DIGEST_PROJECT_CHANNELS`)
 - **Private notes** — DM the bot for learnings only you can query
 - **Web dashboard** *(optional)* — browse, search, and manage knowledge from a browser
 
@@ -75,7 +77,8 @@ pytest
 | `@bot sources` | Shows recently synced documents (SharePoint, Wiki, etc.) |
 | `@bot goal progress` | Shows sprint goal progress (Epic completion, PRs, remaining work) |
 | `@bot goal progress Oxiom` | Goal progress filtered to a specific project |
-| `@bot digest` | Manually generates the weekly progress briefing |
+| `@bot digest` | Weekly progress briefing (merged PRs + learnings + goal progress) |
+| `@bot digest Oxiom` | Briefing for a specific project |
 | `@bot export` | Exports all learnings as JSON |
 | `@bot help` | Shows the help message |
 | DM the bot | Same as above, but learnings are private |

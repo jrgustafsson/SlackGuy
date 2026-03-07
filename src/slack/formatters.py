@@ -116,7 +116,7 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                     "Mention me with any fact, insight, or update:\n"
                     f"• `{mention} Acme Corp switched to quarterly billing`\n"
                     f"• `{mention} Sensor GW-04 drops MQTT when firmware < 2.1`\n"
-                    f"• `{mention} Customer Northwind prefers PDF invoices`\n"
+                    f"• `{mention} Acme uses billing X, can you save that?` — implicit save works too\n"
                 ),
             },
         },
@@ -275,7 +275,8 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                     "*:bar_chart: Stats, Export & Briefing*\n"
                     f"• `{mention} stats` — total, weekly, and your personal count\n"
                     f"• `{mention} sources` — recently synced documents (SharePoint, Wiki, etc.)\n"
-                    f"• `{mention} digest` — generate a weekly progress briefing (merged PRs + learnings)\n"
+                    f"• `{mention} digest` — weekly progress briefing (merged PRs + learnings + goal progress)\n"
+                    f"• `{mention} digest Oxiom` — briefing for a specific project\n"
                     f"• `{mention} export` — dump all learnings as JSON\n"
                 ),
             },
@@ -286,7 +287,11 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "elements": [
                 {
                     "type": "mrkdwn",
-                    "text": "DM me for private notes only you can query. | Say `help` to show this again.",
+                    "text": (
+                        "DM me for private notes only you can query. "
+                        "| In threads, I'll keep chatting without needing @mention. "
+                        "| Say `help` to show this again."
+                    ),
                 },
             ],
         },

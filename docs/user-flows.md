@@ -64,6 +64,43 @@ Bot: ## OTA Update Issues
      - :speech_balloon: View message (2025-01-20)
 ```
 
+## Thread Conversations
+
+Once the bot replies in a thread, you can continue the conversation without @mentioning it — just type naturally:
+
+```
+User: @KnowledgeBot What's Acme's billing setup?
+Bot: Acme Corp uses quarterly billing and requires PDF invoices.
+
+User (same thread, no @mention): When did they switch?
+Bot: They switched to quarterly billing on 2025-01-15.
+
+User (same thread): Who made that change?
+Bot: The change was reported by Alice on 2025-01-15.
+```
+
+**How it works:**
+- The bot checks if it already participated in the thread
+- If yes, and the thread has at most 1 human user, the bot auto-replies
+- If 2+ humans are in the thread (3-way conversation), the bot stays quiet to avoid interrupting
+- Thread context (prior messages) is passed to the LLM for coherent follow-ups
+
+## Implicit Learnings
+
+You can share a fact and ask the bot to remember it in one message:
+
+```
+User: @KnowledgeBot Acme uses quarterly billing, can you save that?
+Bot: Got it! Learned: Acme uses quarterly billing
+     ID: abc-123 | Scope: global
+
+User: @KnowledgeBot The deploy runs at 3am — please remember this
+Bot: Got it! Learned: The deploy runs at 3am
+     ID: def-456 | Scope: global
+```
+
+The bot detects trailing meta-instructions like "can you save that?", "please remember this", "add this to the knowledge base" and strips them before saving. This prevents accidental question classification from the trailing `?`.
+
 ## Learning from a Thread
 
 Use inside any Slack thread to ingest the entire conversation:

@@ -88,3 +88,12 @@
 - [x] Slack command: `goal progress`, `epic status`, `sprint progress` (with optional project filter)
 - [x] LLM-generated sprint health summary
 - [x] Goal progress section in weekly digests (scheduled and manual)
+
+## Phase 9: Conversation Intelligence & Polish
+- [x] Thread conversation continuity (auto-reply without @mention, 3-way conversation detection)
+- [x] Thread context passed to LLM for coherent multi-turn answers
+- [x] Learning meta-instruction detection ("save that", "remember this") with text stripping
+- [x] Unified intent classification (COMMAND_DEFINITIONS as single source of truth, auto-generated LLM prompt)
+- [x] Markdown-to-Slack formatting (bold, headers, code blocks converted to mrkdwn)
+- [x] Long message splitting (3000-char block limit, 50-block message limit)
+- [x] Configurable PR nudge schedule (`PR_NUDGE_DAY` env var with APScheduler syntax)

@@ -30,10 +30,11 @@ src/
     handlers.py        # Event handlers (@mention, DM, passive listen, commands)
     formatters.py      # Block Kit message formatting, help text
   knowledge/
-    intent.py          # Intent classification (regex patterns + Gemini fallback)
+    intent.py          # Intent classification (COMMAND_DEFINITIONS + regex + LLM fallback)
     ingestion.py       # Learning ingestion -> Graphiti + PostgreSQL
     retrieval.py       # Search Graphiti + Claude answer synthesis + source links
     crud.py            # Update, delete, list, export, stats
+    goals.py           # Sprint goal/Epic progress tracking from Azure DevOps
     listening.py       # Per-channel passive listening state (bot_config table)
     actions.py         # Action point extraction from threads/text
     reminders.py       # Timed reminders (parsing, scheduling, delivery)
@@ -60,7 +61,7 @@ src/
     handler.py         # DevOps question handler with LLM synthesis
     wiki_sync.py       # Periodic wiki page sync with change detection
   scheduler/
-    jobs.py            # Weekly progress briefing (merged PRs + learnings)
+    jobs.py            # Weekly digest, per-project digests, PR review nudges
   external_db/
     config.py          # Load DB configs from JSON + env vars
     connections.py     # Async engine pool per external DB
@@ -79,17 +80,20 @@ src/
 
 - **Sync/async bridging**: Slack Bolt runs synchronously. All async code (DB, Graphiti, LLM) is called via `run_async()` from `src/async_loop.py`, which manages a dedicated background event loop.
 - **LLM model routing**: Models prefixed with `gemini-` route to Google, everything else to Anthropic. Auto-fallback to Gemini on Anthropic usage limits. Configured via `INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTHESIS_MODEL`, `SQL_MODEL`.
-- **Intent classification**: Fast regex matching in `intent.py` for known commands and common question patterns (who/what/how/tell me about/etc.), falls back to Gemini for ambiguous messages. Biased toward QUESTION when uncertain.
+- **Intent classification**: `COMMAND_DEFINITIONS` dict in `intent.py` is the single source of truth for all commands — regex patterns, descriptions, and examples. Regex matching runs first for known commands and common question patterns, then LLM fallback classifies ambiguous messages against the full command list (auto-generated from `COMMAND_DEFINITIONS`). Biased toward QUESTION when uncertain.
+- **Learning meta-instruction detection**: Messages like "Acme uses billing X, can you save that?" are detected by `LEARNING_META_RE` before the question-mark shortcut runs, so they're classified as LEARNING. The meta-instruction ("can you save that?") is stripped before ingestion via `strip_learning_meta()`.
+- **Thread conversation continuity**: In threads where the bot has already replied, it auto-responds to follow-up messages without requiring @mention — but only if at most 1 human user is in the thread (avoids interrupting 3-way conversations). Thread context (prior messages) is passed to the LLM for coherent multi-turn answers.
 - **Scoping**: Learnings are `global` (channel @mention), `channel`-scoped, or `private` (DM). Retrieval respects visibility.
 - **Passive listening**: Channels where `listen here` was invoked silently ingest all messages. State stored in `bot_config` table with key prefix `listen_channel:`.
 - **Thread learning**: `learn this thread` fetches full thread via Slack API and ingests all messages as a single episode.
+- **Slack formatting**: LLM output is converted from GitHub markdown to Slack mrkdwn: `**bold**` → `*bold*`, `### Header` → `*Header*`, language identifiers stripped from fenced code blocks. Long messages are split into multiple section blocks (3000-char Slack limit per block, 50-block limit per message).
 - **External DB querying**: Questions auto-route to external databases via keyword matching. Claude generates read-only SQL from schema + question. Falls back to knowledge base on 0 rows. Safety layers: SQL validation, sensitive column blocking, timeouts, row limits. Config via `external_databases.json` + env vars; silently disabled when missing.
 - **kb: prefix**: Forces knowledge base search, bypassing external DB and DevOps routing.
 - **Source links**: All answers include source links with dates (Slack messages, SharePoint docs, DevOps wiki pages).
 - **Document sync**: SharePoint and DevOps wikis sync periodically via APScheduler. Content hash change detection, exponential backoff for rate limits, auth error abort. Sync state tracked in `connector_documents` table.
 - **Azure DevOps**: Multi-project queries (PRs, builds, work items), person filtering, work item creation. Project aliases map friendly names to DevOps names (`AZURE_DEVOPS_PROJECT_ALIASES=Oxiom:globalConnectivity`). Real project names validated at boot from the API.
 - **Weekly progress briefing**: Combines merged PRs (all projects) with new learnings. Scheduled or triggered manually via `@bot digest` / `@bot digest Oxiom`. Per-project digests to separate channels via `DIGEST_PROJECT_CHANNELS=Oxiom:C0123ABC`.
-- **PR review nudges**: Open PR reminders posted to project channels. Uses `DIGEST_PROJECT_CHANNELS` mapping. Configurable via `PR_NUDGE_DAY` (default `mon-fri`), `PR_NUDGE_HOUR`/`PR_NUDGE_MINUTE`.
+- **PR review nudges**: Daily open PR reminders posted to project channels. Uses `DIGEST_PROJECT_CHANNELS` mapping to route nudges to the correct Slack channel per project. Configurable via `PR_NUDGE_DAY` (default `mon-fri`), `PR_NUDGE_HOUR`/`PR_NUDGE_MINUTE`. Excludes drafts and PRs younger than `PR_NUDGE_MIN_AGE_HOURS` (default 48h).
 - **Goal/Epic tracking**: `goal progress` fetches current sprint items, walks up parent chains to find ancestor Epics, counts completion, and links merged PRs. No local DB table — Azure DevOps is the source of truth. Also included in weekly digests.
 
 ## Docker Compose
@@ -117,7 +121,7 @@ Required: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `ANTHROPIC_API_KEY`, `VOYAGE_API
 
 Recommended: `GOOGLE_API_KEY` (enables cheap Gemini models for intent/extraction)
 
-Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `COMPOSE_PROJECT_NAME`, `WEB_PORT`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`, `CONNECTOR_<NAME>_*`, `AZURE_DEVOPS_*`
+Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `DIGEST_PROJECT_CHANNELS`, `PR_NUDGE_DAY`, `PR_NUDGE_HOUR`, `PR_NUDGE_MINUTE`, `COMPOSE_PROJECT_NAME`, `WEB_PORT`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`, `CONNECTOR_<NAME>_*`, `AZURE_DEVOPS_*`
 
 See `.env.example` for full reference.
 
