@@ -86,8 +86,17 @@ async def sync_wiki(config: DevOpsConfig, client: DevOpsClient) -> int:
 
                 except Exception as e:
                     error_count += 1
-                    is_rate_limit = "rate" in str(e).lower() or "429" in str(e)
-                    if is_rate_limit:
+                    err_str = str(e)
+                    is_rate_limit = "rate" in err_str.lower() or "429" in err_str
+                    is_auth_error = "401" in err_str or "403" in err_str
+
+                    if is_auth_error:
+                        logger.error(
+                            "Auth error syncing wiki page '%s' — aborting (check API permissions): %s",
+                            page.get("path"), err_str[:200],
+                        )
+                        break
+                    elif is_rate_limit:
                         consecutive_rate_limits += 1
                         logger.warning(
                             "Rate limited on wiki page '%s' (consecutive: %d)",
