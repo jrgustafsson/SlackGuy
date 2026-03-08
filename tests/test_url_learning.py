@@ -11,6 +11,7 @@ from src.knowledge.url_learning import (
     _extract_meta_descriptions,
     _get_extension,
     _strip_html,
+    _strip_html_regex,
 )
 
 
@@ -216,6 +217,106 @@ class TestStripHtml:
         text = _strip_html(html)
         assert "Text" in text
         assert "photo.jpg" not in text
+
+
+# ---------------------------------------------------------------------------
+# _strip_html_regex — regex fallback (directly tested for edge cases)
+# ---------------------------------------------------------------------------
+
+class TestStripHtmlRegex:
+    """Test the regex fallback directly to ensure it handles edge cases."""
+
+    def test_decodes_html_entities(self):
+        html = "<p>Tom &amp; Jerry &lt;3&gt; &quot;friends&quot;</p>"
+        text = _strip_html_regex(html)
+        assert "Tom & Jerry" in text
+        assert '<3>' in text
+        assert '"friends"' in text
+
+    def test_decodes_numeric_entities(self):
+        html = "<p>&#169; 2025 &#x2014; All rights</p>"
+        text = _strip_html_regex(html)
+        assert "©" in text
+        assert "—" in text
+
+    def test_decodes_named_entities(self):
+        html = "<p>Hello&nbsp;world&mdash;test&ndash;value&hellip;</p>"
+        text = _strip_html_regex(html)
+        assert "Hello world" in text
+        assert "—" in text
+        assert "–" in text
+        assert "…" in text
+
+    def test_table_cells_separated(self):
+        html = "<table><tr><td>Cell 1</td><td>Cell 2</td></tr></table>"
+        text = _strip_html_regex(html)
+        assert "Cell 1" in text
+        assert "Cell 2" in text
+        assert "|" in text
+
+    def test_section_boundaries(self):
+        html = "<section><p>Section 1</p></section><section><p>Section 2</p></section>"
+        text = _strip_html_regex(html)
+        assert "Section 1" in text
+        assert "Section 2" in text
+        idx1 = text.index("Section 1")
+        idx2 = text.index("Section 2")
+        between = text[idx1 + len("Section 1"):idx2]
+        assert "\n" in between
+
+    def test_main_content_narrowing(self):
+        html = (
+            "<div class='sidebar'>Sidebar junk</div>"
+            "<main><p>Important content</p></main>"
+            "<div class='ads'>Buy stuff</div>"
+        )
+        text = _strip_html_regex(html)
+        assert "Important content" in text
+        assert "Sidebar junk" not in text
+
+    def test_removes_nav_footer(self):
+        html = (
+            "<nav><a href='/'>Home</a></nav>"
+            "<p>Main content</p>"
+            "<footer><p>Copyright</p></footer>"
+        )
+        text = _strip_html_regex(html)
+        assert "Main content" in text
+        assert "Home" not in text
+        assert "Copyright" not in text
+
+
+# ---------------------------------------------------------------------------
+# trafilatura integration — verify it handles realistic pages
+# ---------------------------------------------------------------------------
+
+class TestTrafilaturaIntegration:
+    """Test that _strip_html uses trafilatura for realistic HTML pages."""
+
+    def test_extracts_article_content(self):
+        html = """<!DOCTYPE html><html><head><title>Test</title></head><body>
+        <nav><a href="/">Home</a></nav>
+        <main>
+            <article>
+                <h1>Important Article Title</h1>
+                <p>This is a substantial article about machine control systems
+                and positioning technology used in construction. The technology
+                enables precise grading and excavation work on construction sites.</p>
+                <p>The system uses GNSS receivers combined with inertial measurement
+                units to achieve centimeter-level accuracy in real-time.</p>
+            </article>
+        </main>
+        <footer><p>Copyright 2025</p></footer></body></html>"""
+        text = _strip_html(html)
+        assert "machine control" in text
+        assert "GNSS receivers" in text
+        assert "centimeter-level" in text
+
+    def test_falls_back_on_minimal_html(self):
+        """Very short HTML should still return content via regex fallback."""
+        html = "<p>Short text</p>"
+        text = _strip_html(html)
+        assert "Short text" in text
 
 
 # ---------------------------------------------------------------------------

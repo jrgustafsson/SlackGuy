@@ -107,7 +107,35 @@ def _extract_meta_descriptions(html: str) -> str:
 
 
 def _strip_html(html: str) -> str:
-    """HTML to text conversion — removes noise, preserves content structure."""
+    """Extract main text content from HTML.
+
+    Uses trafilatura for high-quality extraction (handles modern websites,
+    removes navigation/ads/sidebars). Falls back to regex-based stripping
+    if trafilatura returns nothing (e.g. very short or non-article pages).
+    """
+    if not html or not html.strip():
+        return ""
+
+    # Try trafilatura first — purpose-built content extractor
+    try:
+        from trafilatura import extract
+        text = extract(
+            html,
+            include_comments=False,
+            include_tables=True,
+            favor_precision=True,
+        )
+        if text and len(text.strip()) >= _MIN_TEXT_LENGTH:
+            return text.strip()
+    except Exception:
+        logger.debug("trafilatura extraction failed, falling back to regex", exc_info=True)
+
+    # Fallback: regex-based stripping for pages trafilatura can't handle
+    return _strip_html_regex(html)
+
+
+def _strip_html_regex(html: str) -> str:
+    """Regex-based HTML to text fallback — used when trafilatura yields nothing."""
     # Remove <head> block first (meta tags, links, stylesheets)
     html = re.sub(r"<head\b[^>]*>.*?</head>", "", html, flags=re.DOTALL | re.IGNORECASE)
     # Remove HTML comments
