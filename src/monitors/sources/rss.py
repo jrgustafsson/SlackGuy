@@ -6,15 +6,27 @@ from datetime import datetime, timezone
 from time import mktime
 
 import feedparser
+import httpx
 
-from src.monitors.sources.base import BaseSource, FetchedItem, USER_AGENT
+from src.monitors.sources.base import BaseSource, FetchedItem, HTTP_HEADERS
 
 logger = logging.getLogger(__name__)
 
 
 class RssSource(BaseSource):
     async def fetch_items(self, url: str) -> list[FetchedItem]:
-        feed = feedparser.parse(url, agent=USER_AGENT)
+        # Fetch with httpx for proper encoding and shared headers, then parse
+        try:
+            async with httpx.AsyncClient(
+                headers=HTTP_HEADERS, follow_redirects=True, timeout=30.0,
+            ) as client:
+                resp = await client.get(url)
+                resp.raise_for_status()
+        except Exception:
+            logger.warning("Failed to fetch RSS feed: %s", url[:100])
+            return []
+
+        feed = feedparser.parse(resp.content)
         if feed.bozo and not feed.entries:
             logger.warning("Feed parse error for %s: %s", url, feed.bozo_exception)
             return []

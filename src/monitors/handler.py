@@ -26,8 +26,9 @@ _ADD_SEARCH_RE = re.compile(
 )
 # Parse: monitor add <url> [keywords] [every Nh]
 # Also accepts legacy explicit type: monitor add rss/page <url> ...
+# The [^\s|] excludes pipe from URL to handle Slack's <url|display> format.
 _ADD_URL_RE = re.compile(
-    rf"^{_M}\s+add\s+(?:rss|page\s+)?<?(\S+?)>?"
+    rf"^{_M}\s+add\s+(?:rss|page\s+)?<?([^\s|]+?)>?"
     r"(?:\s+(.+))?$",
     re.IGNORECASE,
 )
@@ -172,6 +173,8 @@ def _save_and_schedule(config: MonitorConfig) -> None:
 
 def _handle_add_url(url: str, rest: str, user_id: str, say, thread_ts):
     """Add a URL monitor with auto-detection of RSS vs web page."""
+    # Slack sometimes encodes & as &amp; in URLs
+    url = url.replace("&amp;", "&")
     keywords, interval = _parse_keywords_and_interval(rest)
 
     say(text=f":mag: Checking {url} ...", thread_ts=thread_ts)

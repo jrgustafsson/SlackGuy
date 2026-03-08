@@ -44,7 +44,9 @@ def _looks_like_feed(content_type: str, body: str) -> bool:
     if ct in _FEED_CONTENT_TYPES:
         return True
     # Some servers return text/html for feeds — check the body
-    if _XML_ROOT_RE.match(body[:500]):
+    # Strip BOM and whitespace before checking XML root element
+    stripped = body[:500].lstrip("\ufeff").strip()
+    if _XML_ROOT_RE.match(stripped):
         return True
     return False
 
@@ -107,6 +109,10 @@ async def detect_url_type(url: str) -> tuple[str, list[dict]]:
 
     content_type = resp.headers.get("content-type", "")
     body = resp.text
+    logger.info(
+        "URL type detection: status=%d, content_type=%s, body_start=%s, url=%s",
+        resp.status_code, content_type[:60], repr(body[:40]), url[:100],
+    )
 
     if _looks_like_feed(content_type, body):
         logger.info("URL auto-detected as RSS/Atom feed: %s", url[:100])
