@@ -20,12 +20,11 @@ USER_AGENT = (
 
 # Shared HTTP headers for all web fetching.
 # Save-Data signals the server to return lighter content (fewer images, simpler layout).
-# media=print in Accept tells content-negotiation-aware servers we prefer print-friendly HTML.
 HTTP_HEADERS = {
     "User-Agent": USER_AGENT,
     "Save-Data": "on",
     "Sec-CH-Prefers-Reduced-Data": "?1",
-    "Accept": "text/html;media=print, text/html;q=0.9, text/plain;q=0.8, */*;q=0.7",
+    "Accept": "text/html, text/plain;q=0.9, */*;q=0.8",
 }
 
 # Cache parsed robots.txt per domain (refreshed daily)
