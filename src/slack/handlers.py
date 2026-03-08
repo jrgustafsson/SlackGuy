@@ -226,7 +226,7 @@ def register_handlers(app: App):
 
         # Passive channel listening — silently ingest if enabled
         if event.get("channel_type") in ("channel", "group", None):
-            _handle_passive_listen(event)
+            _handle_passive_listen(event, client)
 
     @app.action("learning_details")
     def handle_learning_details(ack, body, say):
@@ -1422,7 +1422,11 @@ def _handle_stop_listen(channel_id, say, thread_ts):
     )
 
 
-def _handle_passive_listen(event: dict):
+# Passive listening: minimum message length to trigger follow-up questions
+_PASSIVE_FOLLOWUP_MIN_LENGTH = 300
+
+
+def _handle_passive_listen(event: dict, client=None):
     """Silently ingest channel messages when passive listening is enabled."""
     # Skip bot messages and subtypes (edits, joins, etc.)
     if event.get("bot_id") or event.get("subtype"):
@@ -1461,6 +1465,26 @@ def _handle_passive_listen(event: dict):
         )
     except Exception:
         logger.exception("Failed to passively ingest message in channel %s", channel_id)
+        return
+
+    # For substantial messages (meeting notes, knowledge dumps), ask follow-up questions
+    if client and len(text) >= _PASSIVE_FOLLOWUP_MIN_LENGTH:
+        try:
+            from src.knowledge.followup import generate_follow_up_questions
+
+            questions = _run_async(generate_follow_up_questions(text))
+            if questions:
+                follow_up = ":wave: I saved this to the knowledge base. A few things that could help clarify:\n"
+                for i, q in enumerate(questions, 1):
+                    follow_up += f"{i}. {q}\n"
+                follow_up += "\n_Reply in this thread and I'll save it too._"
+                client.chat_postMessage(
+                    channel=channel_id,
+                    text=follow_up,
+                    thread_ts=msg_ts,
+                )
+        except Exception:
+            logger.debug("Passive follow-up question generation failed", exc_info=True)
 
 
 def _log_feedback(item: dict, value: int):
