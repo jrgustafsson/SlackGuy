@@ -11,6 +11,7 @@ from src.knowledge.reminders import create_reminder, parse_reminder
 from src.knowledge.crud import (
     count_learnings,
     list_learnings_sync,
+    resolve_learning_id,
     soft_delete_learning_sync,
     update_learning_sync,
 )
@@ -884,7 +885,7 @@ def _handle_list(text, user_id, channel_id, say, thread_ts):
         learnings = list_learnings_sync(author_id=user_id, limit=10)
         title = "Your Learnings"
     else:
-        learnings = list_learnings_sync(channel_id=channel_id, limit=10)
+        learnings = list_learnings_sync(limit=20)
         title = "Recent Learnings"
     _say_blocks(say, learning_list_blocks(learnings, title), thread_ts, title)
 
@@ -904,17 +905,17 @@ def _handle_update(text, user_id, say, thread_ts):
     if not match:
         say(text='Usage: `update learning <id> "new text"`', thread_ts=thread_ts)
         return
-    try:
-        learning_id = uuid.UUID(match.group(1))
-    except ValueError:
-        _say_blocks(say, error_block("Invalid learning ID."), thread_ts, "Invalid learning ID")
+    id_input = match.group(1)
+    learning_id = _run_async(resolve_learning_id(id_input))
+    if not learning_id:
+        _say_blocks(say, error_block("Learning not found. Check the ID and try again."), thread_ts, "Not found")
         return
     new_text = match.group(2)
     result = update_learning_sync(learning_id=learning_id, new_text=new_text, author_id=user_id)
     if result is None:
         _say_blocks(say, error_block("Learning not found or you don't have permission to update it."), thread_ts, "Not found or unauthorized")
     else:
-        say(text=f":white_check_mark: Learning updated. New ID: `{result.id}`", thread_ts=thread_ts)
+        say(text=f":white_check_mark: Learning updated. New ID: `{str(result.id)[:8]}`", thread_ts=thread_ts)
 
 
 def _handle_delete(text, user_id, say, thread_ts):
@@ -922,10 +923,10 @@ def _handle_delete(text, user_id, say, thread_ts):
     if not match:
         say(text="Usage: `delete learning <id>`", thread_ts=thread_ts)
         return
-    try:
-        learning_id = uuid.UUID(match.group(1))
-    except ValueError:
-        _say_blocks(say, error_block("Invalid learning ID."), thread_ts, "Invalid learning ID")
+    id_input = match.group(1)
+    learning_id = _run_async(resolve_learning_id(id_input))
+    if not learning_id:
+        _say_blocks(say, error_block("Learning not found. Check the ID and try again."), thread_ts, "Not found")
         return
     success = soft_delete_learning_sync(learning_id, user_id)
     if success:

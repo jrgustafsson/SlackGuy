@@ -20,6 +20,33 @@ async def get_learning(learning_id: uuid.UUID) -> Learning | None:
         return result.scalar_one_or_none()
 
 
+async def resolve_learning_id(id_prefix: str) -> uuid.UUID | None:
+    """Resolve a full or short (prefix) learning ID to a full UUID.
+
+    Accepts both full UUIDs and short prefixes (e.g. first 8 chars).
+    Returns None if no unique match is found.
+    """
+    # Try full UUID first
+    try:
+        return uuid.UUID(id_prefix)
+    except ValueError:
+        pass
+
+    # Short prefix — search by cast(id as text) LIKE 'prefix%'
+    from sqlalchemy import cast, String
+    async with async_session() as session:
+        result = await session.execute(
+            select(Learning.id)
+            .where(Learning.is_deleted.is_(False))
+            .where(cast(Learning.id, String).startswith(id_prefix.lower()))
+            .limit(2)
+        )
+        rows = result.scalars().all()
+        if len(rows) == 1:
+            return rows[0]
+        return None
+
+
 async def list_learnings(
     author_id: str | None = None,
     channel_id: str | None = None,

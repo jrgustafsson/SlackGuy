@@ -59,11 +59,12 @@ def learning_list_blocks(learnings: list[Learning], title: str = "Learnings") ->
         text = lr.original_text
         if len(text) > 200:
             text = text[:197] + "..."
+        short_id = str(lr.id)[:8]
         blocks.append({
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": f"*{lr.author_name or lr.author_id}* ({lr.created_at.strftime('%Y-%m-%d')}):\n{text}",
+                "text": f"`{short_id}` *{lr.author_name or lr.author_id}* ({lr.created_at.strftime('%Y-%m-%d')}):\n{text}",
             },
             "accessory": {
                 "type": "button",
