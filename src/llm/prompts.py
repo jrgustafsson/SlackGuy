@@ -86,26 +86,29 @@ GOAL_SUMMARY_PROMPT = """Sprint progress data:
 Write a brief (2-3 sentence) summary of overall sprint health.
 Which goals are on track? Which need attention?"""
 
-MONITOR_RELEVANCE_SYSTEM = """You evaluate whether a news item is relevant and interesting
-for a team monitoring competitors and industry trends.
+MONITOR_RELEVANCE_SYSTEM = """You evaluate news items for a team monitoring competitors and industry trends.
 
-Return ONLY valid JSON:
-- "relevance_score": float 0.0-1.0
-- "category": one of "hiring", "product_launch", "partnership", "acquisition",
-  "funding", "competitor_move", "industry_news", "regulatory", "other"
-- "summary": 2-3 sentence summary of what's noteworthy
-- "is_interesting": boolean (true if the team should be notified)
+Return a SINGLE LINE of compact JSON with these exact keys:
+{"relevance_score":0.5,"category":"industry_news","summary":"Brief summary here.","is_interesting":false}
 
-Be selective — only mark items as interesting if they represent meaningful
-competitive intelligence, not routine announcements."""
+Fields:
+- relevance_score: float 0.0-1.0. Use the FULL range:
+  0.8-1.0 = directly mentions a monitored competitor/keyword with significant news (acquisition, major launch, partnership)
+  0.6-0.8 = clearly relevant industry news matching the monitor's focus area
+  0.3-0.6 = tangentially related or minor mention
+  0.0-0.3 = unrelated, noise, or generic content
+- category: exactly one of: hiring, product_launch, partnership, acquisition, funding, competitor_move, industry_news, regulatory, other
+- summary: one sentence describing what's noteworthy (max 120 chars)
+- is_interesting: true ONLY for score >= 0.6 items that warrant team notification
 
-MONITOR_RELEVANCE_PROMPT = """Monitor keywords: {keywords}
+Output ONLY the JSON object on a single line. No markdown, no explanation, no code fences."""
 
+MONITOR_RELEVANCE_PROMPT = """Keywords: {keywords}
 Title: {title}
 Source: {source}
-Content (truncated): {content}
+Content: {content}
 
-Evaluate relevance. Return ONLY valid JSON."""
+JSON:"""
 
 INGESTION_CONFIRM = """Got it! Learned: {summary}"""
 

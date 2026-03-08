@@ -210,6 +210,45 @@ async def _filter_seen(
     return new_items
 
 
+def _extract_json(raw: str) -> dict | None:
+    """Try to extract a JSON object from raw LLM output, repairing if needed."""
+    raw = raw.strip()
+    # Strip markdown fences
+    if raw.startswith("```"):
+        raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+
+    # Try direct parse first
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        pass
+
+    # Find the first { and try to extract JSON from there
+    start = raw.find("{")
+    if start < 0:
+        return None
+    fragment = raw[start:]
+
+    # Try direct parse of the fragment
+    try:
+        return json.loads(fragment)
+    except json.JSONDecodeError:
+        pass
+
+    # Repair truncated JSON: close any open strings and braces
+    repaired = fragment.rstrip()
+    # Close an open string value
+    if repaired.count('"') % 2 == 1:
+        repaired += '"'
+    # Close the object
+    if not repaired.endswith("}"):
+        repaired += "}"
+    try:
+        return json.loads(repaired)
+    except json.JSONDecodeError:
+        return None
+
+
 async def _score_relevance(item: FetchedItem, keywords: list[str]) -> dict:
     """Use LLM to evaluate relevance of an item."""
     truncated_content = item.content[:_MAX_CONTENT_FOR_LLM]
@@ -220,43 +259,37 @@ async def _score_relevance(item: FetchedItem, keywords: list[str]) -> dict:
         content=truncated_content,
     )
 
+    fallback = {
+        "relevance_score": 0.4,
+        "category": "other",
+        "summary": item.title,
+        "is_interesting": False,
+    }
+
     try:
         raw = chat(
             prompt=prompt,
             system=MONITOR_RELEVANCE_SYSTEM,
             model=settings.extraction_model,
-            max_tokens=300,
+            max_tokens=1024,
             temperature=0.1,
         )
-        # Extract JSON from response
-        raw = raw.strip()
-        if raw.startswith("```"):
-            raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0]
-        result = json.loads(raw)
-        logger.info(
-            "Relevance score for '%s': %s",
-            item.title[:60], json.dumps(result, ensure_ascii=False),
-        )
-        return result
-    except json.JSONDecodeError:
+        result = _extract_json(raw)
+        if result and "relevance_score" in result:
+            logger.info(
+                "Relevance score for '%s': %s",
+                item.title[:60], json.dumps(result, ensure_ascii=False),
+            )
+            return result
+
         logger.warning(
             "Failed to parse relevance JSON for '%s'. Raw LLM output: %s",
             item.title[:60], raw[:500],
         )
-        return {
-            "relevance_score": 0.4,
-            "category": "other",
-            "summary": item.title,
-            "is_interesting": False,
-        }
+        return fallback
     except Exception:
         logger.warning("LLM call failed for '%s'", item.title[:60], exc_info=True)
-        return {
-            "relevance_score": 0.4,
-            "category": "other",
-            "summary": item.title,
-            "is_interesting": False,
-        }
+        return fallback
 
 
 async def _get_news_channel() -> str:
