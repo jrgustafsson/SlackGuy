@@ -595,14 +595,20 @@ def pr_nudge_blocks(prs: list[dict], project_display: str) -> list[dict]:
         source = pr.get("sourceRefName", "").replace("refs/heads/", "")
         target = pr.get("targetRefName", "").replace("refs/heads/", "")
         reviewers = [r.get("displayName", "") for r in pr.get("reviewers", [])]
-        url = pr.get("url", "")
-        # Try to build web URL
+        # Build web URL from repository API URL
+        # API url: https://dev.azure.com/{org}/_apis/git/repositories/{repoId}
+        # Web url: https://dev.azure.com/{org}/{project}/_git/{repo}/pullrequest/{prId}
         repo = pr.get("repository", {})
-        web_url = repo.get("webUrl", "")
-        if web_url:
-            pr_link = f"{web_url}/pullrequest/{pr_id}"
-        else:
-            pr_link = ""
+        repo_api_url = repo.get("url", "")
+        repo_name = repo.get("name", "")
+        project_name = repo.get("project", {}).get("name", "")
+        pr_link = ""
+        if repo_api_url and repo_name and project_name:
+            # Extract base (e.g. https://dev.azure.com/org) from API URL
+            base = repo_api_url.split("/_apis/")[0]
+            pr_link = f"{base}/{project_name}/_git/{repo_name}/pullrequest/{pr_id}"
+        elif repo.get("webUrl"):
+            pr_link = f"{repo['webUrl']}/pullrequest/{pr_id}"
 
         # Calculate age
         created = pr.get("creationDate", "")
