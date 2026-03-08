@@ -147,7 +147,7 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
     },
     "MONITOR": {
         "patterns": [
-            r"^monitor\s+(add|remove|delete|list|check|pause|resume|channel|status|interval)\b",
+            r"^monitor\s+(add|remove|delete|list|check|pause|resume|channel|status|interval|context)\b",
             r"^monitors?\s*$",
         ],
         "description": "Manage web monitors (add/remove URLs, news searches, web pages)",

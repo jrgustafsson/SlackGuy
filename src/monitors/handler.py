@@ -43,6 +43,11 @@ _INTERVAL_RE = re.compile(
     r"^monitor\s+interval\s+(\S+)\s+(\d+)\s*$",
     re.IGNORECASE,
 )
+# Parse: monitor context [text...]
+_CONTEXT_RE = re.compile(
+    r"^monitor\s+context(?:\s+(.+))?$",
+    re.IGNORECASE | re.DOTALL,
+)
 # Parse optional "every Nh" from the tail of add commands
 _EVERY_RE = re.compile(r"\s+every\s+(\d+)\s*h\s*$", re.IGNORECASE)
 
@@ -96,6 +101,12 @@ def handle_monitor(text: str, user_id: str, channel_id: str, say, thread_ts=None
         _handle_set_channel(channel, say, thread_ts)
         return
 
+    context_match = _CONTEXT_RE.match(cleaned)
+    if context_match:
+        context_text = (context_match.group(1) or "").strip()
+        _handle_context(context_text, say, thread_ts)
+        return
+
     interval_match = _INTERVAL_RE.match(cleaned)
     if interval_match:
         name = interval_match.group(1)
@@ -113,7 +124,8 @@ def handle_monitor(text: str, user_id: str, channel_id: str, say, thread_ts=None
             "• `monitor pause/resume <name>`\n"
             "• `monitor remove <name>`\n"
             "• `monitor channel #channel`\n"
-            "• `monitor interval <name> <hours>`"
+            "• `monitor interval <name> <hours>`\n"
+            "• `monitor context <description>` — set team/industry context for scoring"
         ),
         thread_ts=thread_ts,
     )
@@ -423,6 +435,58 @@ def _handle_set_channel(channel, say, thread_ts):
     run_async(_save())
     say(
         text=f":mega: Monitor news channel set to <#{channel}>.",
+        thread_ts=thread_ts,
+    )
+
+
+def _handle_context(context_text, say, thread_ts):
+    from src.db.database import async_session
+    from src.db.models import BotConfig
+
+    key = "monitor_context"
+
+    if not context_text:
+        # Show current context
+        async def _load():
+            async with async_session() as session:
+                row = await session.get(BotConfig, key)
+                return row.value if row and row.value else None
+
+        current = run_async(_load())
+        if current:
+            say(
+                text=f":brain: Current monitor context:\n```{current}```",
+                thread_ts=thread_ts,
+            )
+        elif settings.monitor_context:
+            say(
+                text=f":brain: Monitor context (from env var):\n```{settings.monitor_context}```",
+                thread_ts=thread_ts,
+            )
+        else:
+            say(
+                text=(
+                    "No monitor context set. Provide a description of your team, "
+                    "industry, and competitors to improve relevance scoring:\n"
+                    "`monitor context We are Terna, a machine control company. "
+                    "Our competitors include Trimble, Topcon, and Leica...`"
+                ),
+                thread_ts=thread_ts,
+            )
+        return
+
+    async def _save():
+        async with async_session() as session:
+            existing = await session.get(BotConfig, key)
+            if existing:
+                existing.value = context_text
+            else:
+                session.add(BotConfig(key=key, value=context_text))
+            await session.commit()
+
+    run_async(_save())
+    say(
+        text=f":brain: Monitor context updated. This will be used for relevance scoring.\n```{context_text[:500]}```",
         thread_ts=thread_ts,
     )
 

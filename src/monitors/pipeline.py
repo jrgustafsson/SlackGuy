@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 _MAX_CONTENT_FOR_LLM = 2000
 _INTER_ITEM_DELAY = 2.0  # seconds between LLM calls
+_cached_monitor_context: str | None = None
 
 _SOURCE_MAP: dict[str, BaseSource] = {
     "rss": RssSource(),
@@ -74,6 +75,9 @@ async def run_monitor_check(
     config: MonitorConfig, slack_client=None,
 ) -> MonitorCheckResult:
     """Run a full check cycle for a monitor."""
+    global _cached_monitor_context
+    _cached_monitor_context = None  # Refresh context each check cycle
+
     result = MonitorCheckResult()
 
     source = _SOURCE_MAP.get(config.type)
@@ -249,6 +253,35 @@ def _extract_json(raw: str) -> dict | None:
         return None
 
 
+async def _get_monitor_context() -> str:
+    """Load team context for relevance scoring: BotConfig > env var > empty."""
+    global _cached_monitor_context
+    if _cached_monitor_context is not None:
+        return _cached_monitor_context
+
+    from src.db.models import BotConfig
+
+    try:
+        async with async_session() as session:
+            row = await session.get(BotConfig, "monitor_context")
+            if row and row.value:
+                _cached_monitor_context = row.value
+                return _cached_monitor_context
+    except Exception:
+        logger.debug("Could not load monitor_context from DB")
+
+    _cached_monitor_context = settings.monitor_context
+    return _cached_monitor_context
+
+
+def _build_relevance_system(team_context: str) -> str:
+    """Build the relevance system prompt with optional team context."""
+    ctx = ""
+    if team_context:
+        ctx = f"\nTeam context:\n{team_context}\n"
+    return MONITOR_RELEVANCE_SYSTEM.format(team_context=ctx)
+
+
 async def _score_relevance(item: FetchedItem, keywords: list[str]) -> dict:
     """Use LLM to evaluate relevance of an item."""
     truncated_content = item.content[:_MAX_CONTENT_FOR_LLM]
@@ -258,6 +291,9 @@ async def _score_relevance(item: FetchedItem, keywords: list[str]) -> dict:
         source=item.source_name,
         content=truncated_content,
     )
+
+    team_context = await _get_monitor_context()
+    system_prompt = _build_relevance_system(team_context)
 
     fallback = {
         "relevance_score": 0.4,
@@ -269,7 +305,7 @@ async def _score_relevance(item: FetchedItem, keywords: list[str]) -> dict:
     try:
         raw = chat(
             prompt=prompt,
-            system=MONITOR_RELEVANCE_SYSTEM,
+            system=system_prompt,
             model=settings.extraction_model,
             max_tokens=1024,
             temperature=0.1,

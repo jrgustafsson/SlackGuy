@@ -87,9 +87,9 @@ Write a brief (2-3 sentence) summary of overall sprint health.
 Which goals are on track? Which need attention?"""
 
 MONITOR_RELEVANCE_SYSTEM = """You evaluate news items for a team monitoring competitors and industry trends.
-
+{team_context}
 Return a SINGLE LINE of compact JSON with these exact keys:
-{"relevance_score":0.5,"category":"industry_news","summary":"Brief summary here.","is_interesting":false}
+{{"relevance_score":0.5,"category":"industry_news","summary":"Brief summary here.","is_interesting":false}}
 
 Fields:
 - relevance_score: float 0.0-1.0. Use the FULL range:
