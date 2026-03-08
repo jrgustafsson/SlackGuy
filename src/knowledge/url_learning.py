@@ -90,58 +90,80 @@ def _extract_html_title(html: str) -> str:
     return m.group(1).strip() if m else ""
 
 
+def _extract_meta_descriptions(html: str) -> str:
+    """Extract meta description and og:description from HTML as fallback content."""
+    descriptions = []
+    for attr, val in [("name", "description"), ("property", "og:description")]:
+        for pattern in [
+            rf'<meta\s+{attr}=["\']{ val}["\']\s+content=["\'](.*?)["\']\s*/?>',
+            rf'<meta\s+content=["\'](.*?)["\']\s+{attr}=["\']{ val}["\']\s*/?>',
+        ]:
+            m = re.search(pattern, html, re.IGNORECASE)
+            if m and m.group(1).strip():
+                desc = m.group(1).strip()
+                if desc not in descriptions:
+                    descriptions.append(desc)
+    return "\n".join(descriptions)
+
+
 def _strip_html(html: str) -> str:
     """HTML to text conversion — removes noise, preserves content structure."""
-    # Remove non-content elements entirely
-    for tag in ("script", "style", "nav", "footer", "header", "noscript", "svg",
-                "iframe", "form", "button", "select", "input"):
-        html = re.sub(
-            rf"<{tag}[^>]*>.*?</{tag}>", "", html, flags=re.DOTALL | re.IGNORECASE
-        )
-    # Remove self-closing non-content tags (meta, link, img without alt)
-    html = re.sub(r"<(meta|link|img|source|track)\b[^>]*/?>", "", html, flags=re.IGNORECASE)
+    # Remove <head> block first (meta tags, links, stylesheets)
+    html = re.sub(r"<head\b[^>]*>.*?</head>", "", html, flags=re.DOTALL | re.IGNORECASE)
     # Remove HTML comments
     html = re.sub(r"<!--.*?-->", "", html, flags=re.DOTALL)
-    # Remove <head> block (meta tags, links, etc.)
-    html = re.sub(r"<head[^>]*>.*?</head>", "", html, flags=re.DOTALL | re.IGNORECASE)
-    # Remove common non-content containers (cookie banners, ads, sidebars, menus)
+    # Remove non-content elements (these don't self-nest, safe to pair-match)
+    for tag in ("script", "style", "nav", "footer", "header", "noscript", "svg",
+                "iframe", "form"):
+        html = re.sub(
+            rf"<{tag}\b[^>]*>.*?</{tag}>", "", html, flags=re.DOTALL | re.IGNORECASE
+        )
+    # Remove self-closing non-content tags
     html = re.sub(
-        r'<(div|section|aside|span)[^>]*('
-        r'cookie|consent|gdpr|banner|popup|modal|advert|sidebar|menu|'
-        r'social|share|newsletter|subscribe|related-posts'
-        r')[^>]*>.*?</\1>',
-        "", html, flags=re.DOTALL | re.IGNORECASE,
+        r"<(meta|link|img|source|track|input|select|button)\b[^>]*/?>",
+        "", html, flags=re.IGNORECASE,
     )
-    # Section/article boundaries get double newlines to preserve document structure
+
+    # Try to narrow to main content area (avoids sidebars, ads, etc.)
+    main_match = re.search(
+        r"<main\b[^>]*>(.*)</main>", html, flags=re.DOTALL | re.IGNORECASE
+    )
+    if main_match:
+        html = main_match.group(1)
+    else:
+        article_match = re.search(
+            r"<article\b[^>]*>(.*)</article>", html, flags=re.DOTALL | re.IGNORECASE
+        )
+        if article_match:
+            html = article_match.group(1)
+
+    # Section/article boundaries → double newlines for structure
     html = re.sub(
-        r"<(section|article|main|aside)[^>]*>", "\n\n", html, flags=re.IGNORECASE
+        r"<(section|article|main|aside)\b[^>]*>", "\n\n", html, flags=re.IGNORECASE
     )
     html = re.sub(r"</(section|article|main|aside)>", "\n\n", html, flags=re.IGNORECASE)
-    # Headings get newlines with emphasis marker for readability
+    # Headings
     html = re.sub(
-        r"<(h[1-6])[^>]*>(.*?)</\1>",
+        r"<(h[1-6])\b[^>]*>(.*?)</\1>",
         lambda m: f"\n\n{m.group(2).strip()}\n", html, flags=re.DOTALL | re.IGNORECASE,
     )
-    # Block elements to single newlines
+    # Block elements → newlines
     html = re.sub(
-        r"<(br|p|div|li|tr|blockquote|figcaption|dd|dt)[^>]*>",
+        r"<(br|p|div|li|tr|blockquote|figcaption|dd|dt)\b[^>]*>",
         "\n", html, flags=re.IGNORECASE,
     )
-    # List markers
-    html = re.sub(r"<ul[^>]*>", "\n", html, flags=re.IGNORECASE)
-    html = re.sub(r"<ol[^>]*>", "\n", html, flags=re.IGNORECASE)
-    # Table cells get spacing
-    html = re.sub(r"<(td|th)[^>]*>", " | ", html, flags=re.IGNORECASE)
-    # Strip remaining tags
+    html = re.sub(r"<(ul|ol)\b[^>]*>", "\n", html, flags=re.IGNORECASE)
+    # Table cells
+    html = re.sub(r"<(td|th)\b[^>]*>", " | ", html, flags=re.IGNORECASE)
+    # Strip all remaining tags
     html = re.sub(r"<[^>]+>", "", html)
-    # Decode common HTML entities
+    # Decode HTML entities
     html = html.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
     html = html.replace("&quot;", '"').replace("&#39;", "'").replace("&nbsp;", " ")
     html = html.replace("&mdash;", "—").replace("&ndash;", "–").replace("&hellip;", "…")
-    # Decode numeric entities
     html = re.sub(r"&#(\d+);", lambda m: chr(int(m.group(1))), html)
     html = re.sub(r"&#x([0-9a-fA-F]+);", lambda m: chr(int(m.group(1), 16)), html)
-    # Clean up whitespace — preserve paragraph breaks
+    # Clean whitespace
     html = re.sub(r"[ \t]+", " ", html)
     html = re.sub(r" *\n *", "\n", html)
     html = re.sub(r"\n{3,}", "\n\n", html)
@@ -361,7 +383,15 @@ async def _fetch_web_page(url: str, source_type: str = "web") -> tuple[str, str,
     elif parse_ext in _TEXT_EXTENSIONS:
         text = resp.content.decode("utf-8", errors="replace")
     elif "text/html" in content_type or "html" in content_type.lower():
-        text = _strip_html(resp.text)
+        raw_html = resp.text
+        text = _strip_html(raw_html)
+        # Fallback: if HTML stripping yielded too little (SPA/JS page), use meta descriptions
+        if len(text.strip()) < _MIN_TEXT_LENGTH:
+            meta = _extract_meta_descriptions(raw_html)
+            page_title = _extract_html_title(raw_html)
+            fallback_parts = [p for p in [page_title, meta, text.strip()] if p]
+            text = "\n\n".join(fallback_parts)
+            logger.info("HTML stripping yielded %d chars, using meta fallback", len(text.strip()))
     elif "text/plain" in content_type or "text/markdown" in content_type:
         text = resp.text
     else:

@@ -1035,7 +1035,9 @@ def _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_
 def _handle_learn_url(text, user_id, channel_id, scope, say, client, thread_ts):
     """Fetch content from one or more URLs and ingest as learnings."""
     # Extract all URLs — handle Slack's <url> wrapping and comma/space separation
-    urls = re.findall(r"<?(?P<url>https?://[^\s>,]+)>?", text)
+    urls = re.findall(r"<?(?P<url>https?://[^\s>,|]+)>?", text)
+    # Deduplicate while preserving order (Slack often doubles URLs in <url|display>)
+    urls = list(dict.fromkeys(urls))
     if not urls:
         say(text="I couldn't find a URL in your message.", thread_ts=thread_ts)
         return
