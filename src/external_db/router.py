@@ -13,6 +13,10 @@ EXPLICIT_RE = re.compile(r"^query\s+(\w+)\s*:\s*(.+)$", re.IGNORECASE)
 # Minimum keyword score to consider a match
 MIN_SCORE = 1
 
+# Messages longer than this are almost certainly not DB queries — they're learnings,
+# documentation, or long-form text that happens to contain a keyword.
+MAX_QUERY_LENGTH = 300
+
 
 def route_question(
     question: str,
@@ -23,7 +27,7 @@ def route_question(
         logger.debug("No external DB configs available for routing")
         return [], question
 
-    # Check explicit override first
+    # Check explicit override first (always honoured regardless of length)
     match = EXPLICIT_RE.match(question.strip())
     if match:
         db_name = match.group(1).lower()
@@ -35,12 +39,24 @@ def route_question(
         logger.warning("Explicit DB override '%s' not found in configs", db_name)
         return [], question
 
-    # Keyword scoring — substring match to handle plurals/compounds
+    # Long messages are learnings/documentation, not DB queries
+    if len(question) > MAX_QUERY_LENGTH:
+        logger.info(
+            "External DB: skipping — message too long (%d chars) to be a query",
+            len(question),
+        )
+        return [], question
+
+    # Keyword scoring — word-boundary match to avoid false positives from
+    # keywords embedded in longer words or incidental mentions in long text
     question_lower = question.lower()
     scored: list[tuple[int, ExternalDbConfig]] = []
 
     for cfg in configs:
-        matched_kws = [kw for kw in cfg.routing_keywords if kw.lower() in question_lower]
+        matched_kws = [
+            kw for kw in cfg.routing_keywords
+            if re.search(r"\b" + re.escape(kw.lower()) + r"s?\b", question_lower)
+        ]
         score = len(matched_kws)
         if matched_kws:
             logger.info("DB '%s' matched keywords: %s (score=%d)", cfg.name, matched_kws, score)

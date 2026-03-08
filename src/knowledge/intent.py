@@ -319,6 +319,16 @@ def classify_intent(message: str) -> str:
             logger.info("Intent: QUESTION (regex shortcut) for: %s", cleaned[:80])
             return "QUESTION"
 
+    # Long descriptive text without question indicators is almost certainly a learning.
+    # DB queries and questions are short; documentation/facts/notes are long.
+    if (
+        len(cleaned) > 200
+        and not QUESTION_MARK_RE.search(cleaned)
+        and not QUESTION_RE.match(cleaned)
+    ):
+        logger.info("Intent: LEARNING (long text, no question markers, %d chars) for: %s", len(cleaned), cleaned[:80])
+        return "LEARNING"
+
     result = chat(
         INTENT_PROMPT.format(message=message),
         system=INTENT_SYSTEM,
