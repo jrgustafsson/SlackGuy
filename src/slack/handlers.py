@@ -406,6 +406,9 @@ def _handle_remind(event, text, user_id, channel_id, say, client, thread_ts):
     )
 
 
+_LEARNING_FOLLOWUP_MIN_LENGTH = 150  # Only ask follow-ups for substantial learnings
+
+
 def _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts, client=None):
     say(text=":hourglass_flowing_sand: Processing your learning...", thread_ts=thread_ts)
 
@@ -425,6 +428,19 @@ def _handle_learning(text, user_id, channel_id, msg_ts, scope, say, thread_ts, c
     )
     summary = text if len(text) <= 100 else text[:97] + "..."
     _say_blocks(say, learning_confirmation(learning, summary), thread_ts, f"Learned: {summary}")
+
+    # Ask follow-up questions for substantial learnings to encourage detail
+    if len(text) >= _LEARNING_FOLLOWUP_MIN_LENGTH:
+        try:
+            from src.knowledge.followup import generate_follow_up_questions
+
+            questions = _run_async(generate_follow_up_questions(text))
+            if questions:
+                follow_up = ":thinking_face: *Want to add more detail?*\n"
+                follow_up += "\n".join(f"• {q}" for q in questions)
+                say(text=follow_up, thread_ts=thread_ts or msg_ts)
+        except Exception:
+            logger.debug("Follow-up question generation failed", exc_info=True)
 
 
 def _handle_question(text, user_id, channel_id, say, thread_ts, event=None, client=None):
@@ -1114,6 +1130,18 @@ def _learn_single_url(url, user_id, channel_id, scope, say, thread_ts):
     if say:
         summary = f"Learned from URL: {title}"
         _say_blocks(say, learning_confirmation(learning, summary), thread_ts, summary)
+
+        # Ask follow-up questions to encourage adding context
+        try:
+            from src.knowledge.followup import generate_follow_up_questions
+
+            questions = _run_async(generate_follow_up_questions(content[:6000]))
+            if questions:
+                follow_up = ":thinking_face: *Want to add more context about this?*\n"
+                follow_up += "\n".join(f"• {q}" for q in questions)
+                say(text=follow_up, thread_ts=thread_ts)
+        except Exception:
+            logger.debug("Follow-up question generation failed for URL", exc_info=True)
 
     return (title, learning.id)
 
