@@ -1,6 +1,7 @@
 """Claude generates SQL from natural language question + schema context."""
 
 import logging
+from datetime import date
 
 from src.config import settings
 from src.llm.client import achat
@@ -18,6 +19,7 @@ async def generate_sql(
         schema=schema_ddl,
         db_description=db_description,
         question=question,
+        today=date.today().isoformat(),
     )
 
     response = await achat(
@@ -47,6 +49,7 @@ async def generate_sql_retry(
         schema=schema_ddl,
         db_description=db_description,
         question=question,
+        today=date.today().isoformat(),
     )
     prompt += (
         f"\n\nPrevious attempt failed.\n"

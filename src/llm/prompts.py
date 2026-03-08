@@ -186,9 +186,11 @@ Rules:
 - For Unix epoch timestamps (bigint), use to_timestamp(column) to convert to datetime.
 - IMPORTANT: For camelCase column names (e.g. organizationId, trackerId, isActivated), you MUST double-quote them in SQL: "organizationId", "trackerId". PostgreSQL lowercases unquoted identifiers.
 - IMPORTANT: Never use json/jsonb columns in GROUP BY, DISTINCT, or COUNT(DISTINCT). PostgreSQL has no equality operator for json. Either cast to text (e.g. status_json::text) or exclude them from GROUP BY.
+- IMPORTANT: When filtering by name, nickname, or any user-facing text column, ALWAYS use ILIKE with wildcards for fuzzy matching (e.g. WHERE nickname ILIKE '%axel%'), never exact equality. Users use informal/partial names.
 - Return ONLY the SQL query, no explanation. Wrap it in ```sql ... ``` markers."""
 
 SQL_GENERATION_PROMPT = """Database: {db_description}
+Today's date: {today}
 
 Schema:
 {schema}

@@ -2,7 +2,7 @@ import logging
 import time
 import uuid
 from src.config import settings
-from sqlalchemy import or_, select
+from sqlalchemy import cast, func, or_, select, ARRAY, String
 
 from src.db.database import async_session
 from src.db.models import Learning, QueryLog
@@ -276,6 +276,7 @@ async def _find_source_links_from_results(
 
     Uses episode UUIDs from the search results to look up the actual Learning records
     that contributed each fact, ensuring source citations match the answer content.
+    Sources are ranked by how many episode matches they have (most relevant first).
     """
     # Collect all episode UUIDs from the search results
     episode_ids: set[str] = set()
@@ -287,9 +288,13 @@ async def _find_source_links_from_results(
         return ""
 
     try:
-        # Match episode IDs against graphiti_ep_id which may be a single ID
-        # or comma-separated list (e.g. "id1,id2,id3")
-        ep_conditions = [Learning.graphiti_ep_id.contains(ep_id) for ep_id in episode_ids]
+        # Use PostgreSQL array overlap (&&) for exact element matching
+        # instead of LIKE substring matching on comma-separated strings
+        ep_list = list(episode_ids)
+        ep_array = cast(ep_list, ARRAY(String))
+        overlap_condition = func.string_to_array(
+            Learning.graphiti_ep_id, ","
+        ).op("&&")(ep_array)
 
         async with async_session() as session:
             q = (
@@ -297,14 +302,23 @@ async def _find_source_links_from_results(
                 .where(Learning.is_deleted.is_(False))
                 .where(Learning.source_url.isnot(None))
                 .where(Learning.source_url != "")
-                .where(or_(*ep_conditions))
+                .where(Learning.graphiti_ep_id.isnot(None))
+                .where(overlap_condition)
             )
             if connector_only:
                 q = q.where(Learning.source_type.notin_(["slack", None]))
             result = await session.execute(q)
             learnings = result.scalars().all()
 
-        return _format_source_lines(learnings, limit)
+        # Rank by number of matching episodes (most relevant sources first)
+        scored = []
+        for lr in learnings:
+            lr_eps = set((lr.graphiti_ep_id or "").split(","))
+            match_count = len(lr_eps & episode_ids)
+            scored.append((match_count, lr))
+        scored.sort(key=lambda x: x[0], reverse=True)
+
+        return _format_source_lines([lr for _, lr in scored], limit)
     except Exception:
         logger.exception("Failed to find source links from results")
         return ""
