@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     # External databases
     external_db_config_path: str = "external_databases.json"
 
+    # Web monitoring
+    monitor_news_channel: str = ""
+    monitor_default_interval_hours: int = 3
+
     # Document source connectors (SharePoint, etc.)
     connector_config_path: str = "connectors.json"
 

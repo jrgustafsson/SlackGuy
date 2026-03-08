@@ -136,9 +136,9 @@ async def catchup(
     results = _deduplicate(results)
     context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
 
-    source_links = await _find_source_links_from_results(results, connector_only=True)
+    source_links = await _find_source_links_from_results(results)
     if source_links:
-        context += "\n\nSource documents:\n" + source_links
+        context += "\n\nSources:\n" + source_links
 
     prompt_template = CATCHUP_PROMPT
     answer = await achat(
@@ -368,6 +368,9 @@ def _format_source_lines(learnings: list, limit: int = 5) -> str:
         elif source_type == "azure_devops":
             link = f"<{lr.source_url}|{lr.author_name or 'DevOps Wiki page'}>"
             badge = ":book:"
+        elif source_type == "web_monitor":
+            link = f"<{lr.source_url}|{lr.author_name or 'Web source'}>"
+            badge = ":satellite_antenna:"
         elif source_type != "slack":
             link = f"<{lr.source_url}|{lr.author_name or 'Source'}>"
             badge = ":link:"

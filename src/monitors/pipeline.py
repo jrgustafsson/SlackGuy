@@ -1,0 +1,291 @@
+"""Monitor processing pipeline: fetch -> dedupe -> score -> ingest -> post."""
+
+import asyncio
+import json
+import logging
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+
+from src.config import settings
+from src.db.database import async_session
+from src.db.models import MonitorItem
+from src.knowledge.ingestion import ingest_learning
+from src.llm.client import chat
+from src.llm.prompts import MONITOR_RELEVANCE_PROMPT, MONITOR_RELEVANCE_SYSTEM
+from src.monitors.config import MonitorConfig
+from src.monitors.sources.base import (
+    BaseSource,
+    FetchedItem,
+    check_robots_txt,
+    content_hash,
+)
+from src.monitors.sources.google_news import GoogleNewsSource
+from src.monitors.sources.rss import RssSource
+from src.monitors.sources.web_page import WebPageSource
+
+logger = logging.getLogger(__name__)
+
+_MAX_CONTENT_FOR_LLM = 2000
+_INTER_ITEM_DELAY = 2.0  # seconds between LLM calls
+
+_SOURCE_MAP: dict[str, BaseSource] = {
+    "rss": RssSource(),
+    "search": GoogleNewsSource(),
+    "web_page": WebPageSource(),
+}
+
+# Category emoji mapping
+_CATEGORY_EMOJI = {
+    "hiring": ":briefcase:",
+    "product_launch": ":rocket:",
+    "partnership": ":handshake:",
+    "acquisition": ":bank:",
+    "funding": ":moneybag:",
+    "competitor_move": ":eyes:",
+    "industry_news": ":newspaper:",
+    "regulatory": ":scales:",
+    "other": ":bulb:",
+}
+
+
+async def run_monitor_check(config: MonitorConfig, slack_client=None) -> int:
+    """Run a full check cycle for a monitor. Returns count of new items processed."""
+    source = _SOURCE_MAP.get(config.type)
+    if not source:
+        logger.warning("Unknown monitor type: %s", config.type)
+        return 0
+
+    # Check robots.txt for non-search sources
+    if config.type != "search" and not check_robots_txt(config.url):
+        logger.info("Monitor %s: blocked by robots.txt for %s", config.name, config.url)
+        return 0
+
+    try:
+        items = await source.fetch_items(config.url)
+    except Exception:
+        logger.warning("Monitor %s: fetch failed", config.name, exc_info=True)
+        return 0
+
+    if not items:
+        logger.info("Monitor %s: no items fetched", config.name)
+        return 0
+
+    new_items = await _filter_seen(config.name, items)
+    if not new_items:
+        logger.info("Monitor %s: all %d items already seen", config.name, len(items))
+        return 0
+
+    logger.info("Monitor %s: %d new items to process", config.name, len(new_items))
+    processed = 0
+
+    for item in new_items:
+        try:
+            score_result = await _score_relevance(item, config.keywords)
+            relevance = score_result.get("relevance_score", 0.0)
+            category = score_result.get("category", "other")
+            summary = score_result.get("summary", "")
+            is_interesting = score_result.get("is_interesting", False)
+
+            learning_id = None
+            was_posted = False
+
+            # Score >= 0.3: ingest as learning
+            if relevance >= 0.3:
+                # Include source attribution, original content, and LLM summary
+                # so the knowledge graph has rich provenance for retrieval
+                text_parts = [f"[Source: {item.source_name}]", f"Title: {item.title}"]
+                if summary:
+                    text_parts.append(f"\n{summary}")
+                if item.content:
+                    # Include original content (capped) for graph extraction
+                    text_parts.append(f"\n{item.content[:1000]}")
+                learning_text = "\n".join(text_parts)
+
+                learning = await ingest_learning(
+                    text=learning_text,
+                    author_id=f"monitor:{config.name}",
+                    author_name=item.source_name or config.display_name or config.name,
+                    source_url=item.url,
+                    source_type="web_monitor",
+                )
+                learning_id = learning.id
+
+            # Score >= 0.6 and interesting: post to news channel
+            if relevance >= 0.6 and is_interesting and slack_client:
+                was_posted = await _post_to_channel(
+                    slack_client, config, item, summary, category,
+                    learning_id=learning_id,
+                )
+
+            await _record_item(
+                monitor_name=config.name,
+                item=item,
+                relevance_score=relevance,
+                was_posted=was_posted,
+                learning_id=learning_id,
+            )
+            processed += 1
+
+            if processed < len(new_items):
+                await asyncio.sleep(_INTER_ITEM_DELAY)
+
+        except Exception:
+            logger.warning(
+                "Monitor %s: failed to process item %s",
+                config.name, item.external_id, exc_info=True,
+            )
+
+    logger.info("Monitor %s: processed %d/%d new items", config.name, processed, len(new_items))
+    return processed
+
+
+async def _filter_seen(
+    monitor_name: str, items: list[FetchedItem]
+) -> list[FetchedItem]:
+    """Filter out items already in monitor_items table."""
+    external_ids = [item.external_id for item in items]
+    async with async_session() as session:
+        stmt = select(MonitorItem.external_id, MonitorItem.content_hash).where(
+            MonitorItem.monitor_name == monitor_name,
+            MonitorItem.external_id.in_(external_ids),
+        )
+        result = await session.execute(stmt)
+        seen = {row.external_id: row.content_hash for row in result}
+
+    new_items = []
+    for item in items:
+        c_hash = content_hash(item.content)
+        if item.external_id not in seen:
+            new_items.append(item)
+        elif seen[item.external_id] != c_hash:
+            # Content changed — treat as new
+            new_items.append(item)
+
+    return new_items
+
+
+async def _score_relevance(item: FetchedItem, keywords: list[str]) -> dict:
+    """Use LLM to evaluate relevance of an item."""
+    truncated_content = item.content[:_MAX_CONTENT_FOR_LLM]
+    prompt = MONITOR_RELEVANCE_PROMPT.format(
+        keywords=", ".join(keywords) if keywords else "(none specified)",
+        title=item.title,
+        source=item.source_name,
+        content=truncated_content,
+    )
+
+    try:
+        raw = chat(
+            prompt=prompt,
+            system=MONITOR_RELEVANCE_SYSTEM,
+            model=settings.extraction_model,
+            max_tokens=300,
+            temperature=0.1,
+        )
+        # Extract JSON from response
+        raw = raw.strip()
+        if raw.startswith("```"):
+            raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0]
+        return json.loads(raw)
+    except (json.JSONDecodeError, Exception):
+        logger.warning("Failed to parse relevance score for: %s", item.title[:60])
+        # Default: low relevance, still ingest
+        return {
+            "relevance_score": 0.4,
+            "category": "other",
+            "summary": item.title,
+            "is_interesting": False,
+        }
+
+
+async def _get_news_channel() -> str:
+    """Resolve the news channel: BotConfig (set via Slack command) > env var."""
+    from src.db.models import BotConfig
+
+    async with async_session() as session:
+        row = await session.get(BotConfig, "monitor_news_channel")
+        if row and row.value:
+            return row.value
+    return settings.monitor_news_channel
+
+
+async def _post_to_channel(
+    slack_client, config: MonitorConfig, item: FetchedItem,
+    summary: str, category: str, learning_id=None,
+) -> bool:
+    """Post an interesting item to the news channel."""
+    from src.slack.formatters import monitor_news_blocks
+
+    channel = config.target_channel or await _get_news_channel()
+    if not channel:
+        logger.warning("No news channel configured — skipping post for %s", item.title[:60])
+        return False
+
+    published = ""
+    if item.published_at:
+        published = item.published_at.strftime("%Y-%m-%d")
+
+    blocks = monitor_news_blocks(
+        title=item.title,
+        url=item.url,
+        summary=summary,
+        source_name=item.source_name,
+        category=category,
+        published=published,
+        monitor_name=config.display_name or config.name,
+        learning_id=str(learning_id) if learning_id else None,
+    )
+
+    try:
+        slack_client.chat_postMessage(
+            channel=channel,
+            blocks=blocks,
+            text=f"{item.title} — {summary}",
+        )
+        logger.info("Posted to news channel %s: %s", channel, item.title[:60])
+        return True
+    except Exception:
+        logger.warning("Failed to post to news channel %s", channel, exc_info=True)
+        return False
+
+
+async def _record_item(
+    monitor_name: str,
+    item: FetchedItem,
+    relevance_score: float,
+    was_posted: bool,
+    learning_id=None,
+) -> None:
+    """Record a processed item in monitor_items table."""
+    c_hash = content_hash(item.content)
+    async with async_session() as session:
+        # Check for existing (update if content changed)
+        stmt = select(MonitorItem).where(
+            MonitorItem.monitor_name == monitor_name,
+            MonitorItem.external_id == item.external_id,
+        )
+        result = await session.execute(stmt)
+        existing = result.scalar_one_or_none()
+
+        if existing:
+            existing.content_hash = c_hash
+            existing.relevance_score = relevance_score
+            existing.was_posted = was_posted
+            if learning_id:
+                existing.learning_id = learning_id
+        else:
+            import uuid
+            session.add(MonitorItem(
+                id=uuid.uuid4(),
+                monitor_name=monitor_name,
+                external_id=item.external_id,
+                content_hash=c_hash,
+                title=item.title[:500],
+                url=item.url[:1000],
+                relevance_score=relevance_score,
+                was_posted=was_posted,
+                learning_id=learning_id,
+                first_seen=datetime.now(timezone.utc),
+            ))
+        await session.commit()

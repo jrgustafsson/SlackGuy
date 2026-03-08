@@ -274,6 +274,22 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
+                    "*:satellite_antenna: Web Monitors*\n"
+                    "Monitor competitors, news, and web pages for changes:\n"
+                    f"• `{mention} monitor add rss <url> [keywords] [every 6h]`\n"
+                    f"• `{mention} monitor add search <keywords> [every 6h]`\n"
+                    f"• `{mention} monitor add page <url> [keywords]`\n"
+                    f"• `{mention} monitor list` / `{mention} monitor check`\n"
+                    f"• `{mention} monitor pause/resume/remove <name>`\n"
+                    f"• `{mention} monitor channel #news` — set where interesting items are posted\n"
+                ),
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
                     "*:bar_chart: Stats, Export & Briefing*\n"
                     f"• `{mention} stats` — total, weekly, and your personal count\n"
                     f"• `{mention} sources` — recently synced documents (SharePoint, Wiki, etc.)\n"
@@ -290,7 +306,7 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                 {
                     "type": "mrkdwn",
                     "text": (
-                        "DM me for private notes only you can query. "
+                        "DM me for private notes only you can query (prefix with `global:` to make it public). "
                         "| In threads, I'll keep chatting without needing @mention. "
                         "| Say `help` to show this again."
                     ),
@@ -465,6 +481,82 @@ def goal_progress_blocks(
 
         if i < len(epics) - 1:
             blocks.append({"type": "divider"})
+
+    return blocks
+
+
+def monitor_news_blocks(
+    title: str, url: str, summary: str, source_name: str,
+    category: str, published: str = "", monitor_name: str = "",
+    learning_id: str | None = None,
+) -> list[dict]:
+    """Format a monitor news item for posting to the news channel."""
+    emoji_map = {
+        "hiring": ":briefcase:",
+        "product_launch": ":rocket:",
+        "partnership": ":handshake:",
+        "acquisition": ":bank:",
+        "funding": ":moneybag:",
+        "competitor_move": ":eyes:",
+        "industry_news": ":newspaper:",
+        "regulatory": ":scales:",
+        "other": ":bulb:",
+    }
+    emoji = emoji_map.get(category, ":bulb:")
+
+    blocks = [
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": f"{emoji} *<{url}|{title}>*\n{summary}",
+            },
+        },
+    ]
+
+    # Context line: source feed, category, date, monitor name, learning ID
+    context_parts = [f"Source: {source_name}"]
+    if monitor_name and monitor_name != source_name:
+        context_parts.append(f"Monitor: {monitor_name}")
+    context_parts.append(f"Category: {category}")
+    if published:
+        context_parts.append(published)
+    if learning_id:
+        context_parts.append(f"KB: `{learning_id[:8]}`")
+
+    blocks.append({
+        "type": "context",
+        "elements": [
+            {"type": "mrkdwn", "text": " | ".join(context_parts)},
+        ],
+    })
+
+    return blocks
+
+
+def monitor_list_blocks(monitors) -> list[dict]:
+    """Format monitor list as Block Kit blocks."""
+    blocks: list[dict] = [
+        {
+            "type": "header",
+            "text": {"type": "plain_text", "text": f"Web Monitors ({len(monitors)})"},
+        },
+    ]
+
+    for m in monitors:
+        status = ":pause_button: Paused" if m.is_paused else ":large_green_circle: Active"
+        url_display = m.url if len(m.url) <= 60 else m.url[:57] + "..."
+        text = (
+            f"*{m.name}* — {m.type} {status}\n"
+            f"URL: {url_display}\n"
+            f"Interval: every {m.check_interval_hours}h"
+        )
+        if m.keywords:
+            text += f" | Keywords: {', '.join(m.keywords[:5])}"
+        blocks.append({
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": text},
+        })
 
     return blocks
 

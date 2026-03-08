@@ -86,6 +86,27 @@ GOAL_SUMMARY_PROMPT = """Sprint progress data:
 Write a brief (2-3 sentence) summary of overall sprint health.
 Which goals are on track? Which need attention?"""
 
+MONITOR_RELEVANCE_SYSTEM = """You evaluate whether a news item is relevant and interesting
+for a team monitoring competitors and industry trends.
+
+Return ONLY valid JSON:
+- "relevance_score": float 0.0-1.0
+- "category": one of "hiring", "product_launch", "partnership", "acquisition",
+  "funding", "competitor_move", "industry_news", "regulatory", "other"
+- "summary": 2-3 sentence summary of what's noteworthy
+- "is_interesting": boolean (true if the team should be notified)
+
+Be selective — only mark items as interesting if they represent meaningful
+competitive intelligence, not routine announcements."""
+
+MONITOR_RELEVANCE_PROMPT = """Monitor keywords: {keywords}
+
+Title: {title}
+Source: {source}
+Content (truncated): {content}
+
+Evaluate relevance. Return ONLY valid JSON."""
+
 INGESTION_CONFIRM = """Got it! Learned: {summary}"""
 
 SQL_GENERATION_SYSTEM = """You are a SQL expert. Given a database schema and a natural language question,

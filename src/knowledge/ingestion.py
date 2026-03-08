@@ -74,13 +74,16 @@ async def ingest_learning(
     # Split long content into chunks for better graph extraction
     chunks = _split_into_chunks(attributed_text) if len(attributed_text) > _CHUNK_THRESHOLD else [attributed_text]
 
+    # Use the source_type as the Graphiti episode source for proper provenance
+    episode_source = source_type or "slack"
+
     episode_ids = []
     for chunk in chunks:
         if episode_ids:
             await asyncio.sleep(_INTER_EPISODE_DELAY)
         ep_id = await add_episode(
             content=chunk,
-            source="slack",
+            source=episode_source,
             metadata=metadata,
             group_id=group_id,
         )

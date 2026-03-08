@@ -14,8 +14,9 @@ Slack-based team knowledge bot for CRM and Tech/IoT use cases. Team members @men
 | Knowledge graph | Graphiti (`graphiti-core`) + Neo4j 5 Community |
 | Application DB | PostgreSQL 16 + SQLAlchemy async (`asyncpg`) |
 | Document sync | SharePoint (Microsoft Graph API), Azure DevOps wikis |
+| Web monitoring | RSS/Atom feeds, Google News RSS, web page change detection (`feedparser`) |
 | Web dashboard | FastAPI + Jinja2 + HTMX (optional, behind Docker profile `web`) |
-| Scheduler | APScheduler (weekly digest, connector sync, wiki sync) |
+| Scheduler | APScheduler (weekly digest, connector sync, wiki sync, monitor checks) |
 | Deployment | Docker Compose (neo4j + postgres + bot + optional web) |
 
 ## Project Structure
@@ -39,6 +40,12 @@ src/
     actions.py         # Action point extraction from threads/text
     url_learning.py    # Fetch and ingest content from URLs (web, SharePoint, DevOps)
     reminders.py       # Timed reminders (parsing, scheduling, delivery)
+  monitors/
+    config.py          # MonitorConfig dataclass, BotConfig CRUD (save/load/delete)
+    pipeline.py        # Fetch -> dedupe -> LLM score -> ingest -> post to Slack
+    scheduler.py       # APScheduler integration for periodic monitor checks
+    handler.py         # Slack command handler (add/remove/list/check/pause/resume)
+    sources/           # Plugin sources: rss.py, google_news.py, web_page.py
   llm/
     client.py          # Anthropic + Gemini client with auto-fallback routing
     prompts.py         # Prompt templates
@@ -47,7 +54,7 @@ src/
     queries.py         # Custom graph queries
   db/
     database.py        # PostgreSQL connection + session factory
-    models.py          # SQLAlchemy models (Learning, QueryLog, Reminder, ConnectorDocument, BotConfig)
+    models.py          # SQLAlchemy models (Learning, QueryLog, Reminder, ConnectorDocument, BotConfig, MonitorItem)
     migrations/        # Alembic migrations
   connectors/
     config.py          # Load connector configs from JSON + env vars
@@ -98,6 +105,7 @@ src/
 - **Weekly progress briefing**: Combines merged PRs (all projects) with new learnings. Scheduled or triggered manually via `@bot digest` / `@bot digest Oxiom`. Per-project digests to separate channels via `DIGEST_PROJECT_CHANNELS=Oxiom:C0123ABC`.
 - **PR review nudges**: Daily open PR reminders posted to project channels. Uses `DIGEST_PROJECT_CHANNELS` mapping to route nudges to the correct Slack channel per project. Configurable via `PR_NUDGE_DAY` (default `mon-fri`), `PR_NUDGE_HOUR`/`PR_NUDGE_MINUTE`. Excludes drafts and PRs younger than `PR_NUDGE_MIN_AGE_HOURS` (default 48h).
 - **Goal/Epic tracking**: `goal progress` discovers current iterations across all teams in each project (supports multiple sprint boards), fetches sprint items, walks up parent chains to find ancestor Epics, counts completion, and links merged PRs. No local DB table — Azure DevOps is the source of truth. Also included in weekly digests.
+- **Web monitoring**: Competitive intelligence via RSS feeds, Google News RSS searches, and web page change detection. Managed via Slack commands (`monitor add/remove/list/check/pause/resume`). Pipeline: fetch items → deduplicate via `monitor_items` table → LLM relevance scoring (Gemini Flash) → ingest as learning (score ≥ 0.3) → post to news channel (score ≥ 0.6). Monitor configs stored in `BotConfig` table with `monitor_feed:` prefix. News channel set via `MONITOR_NEWS_CHANNEL` env var or `monitor channel #channel` Slack command (BotConfig overrides env var). Respects `robots.txt`, uses browser User-Agent. Source provenance preserved: `source_type="web_monitor"`, `source_url` = article URL, `author_name` = feed/publication name.
 
 ## Docker Compose
 
@@ -124,7 +132,7 @@ Required: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `ANTHROPIC_API_KEY`, `VOYAGE_API
 
 Recommended: `GOOGLE_API_KEY` (enables cheap Gemini models for intent/extraction)
 
-Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `DIGEST_PROJECT_CHANNELS`, `PR_NUDGE_DAY`, `PR_NUDGE_HOUR`, `PR_NUDGE_MINUTE`, `COMPOSE_PROJECT_NAME`, `WEB_PORT`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`, `CONNECTOR_<NAME>_*`, `AZURE_DEVOPS_*`
+Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `DIGEST_PROJECT_CHANNELS`, `PR_NUDGE_DAY`, `PR_NUDGE_HOUR`, `PR_NUDGE_MINUTE`, `MONITOR_NEWS_CHANNEL`, `MONITOR_DEFAULT_INTERVAL_HOURS`, `COMPOSE_PROJECT_NAME`, `WEB_PORT`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`, `CONNECTOR_<NAME>_*`, `AZURE_DEVOPS_*`
 
 See `.env.example` for full reference.
 

@@ -113,3 +113,25 @@ class BotConfig(Base):
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
     )
+
+
+class MonitorItem(Base):
+    __tablename__ = "monitor_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    monitor_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(500), nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str | None] = mapped_column(String(500))
+    url: Mapped[str | None] = mapped_column(String(1000))
+    relevance_score: Mapped[float | None] = mapped_column()
+    was_posted: Mapped[bool] = mapped_column(Boolean, default=False)
+    learning_id: Mapped[uuid.UUID | None] = mapped_column()
+    first_seen: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+    __table_args__ = (
+        Index("idx_monitor_items_name_extid", "monitor_name", "external_id", unique=True),
+        Index("idx_monitor_items_monitor", "monitor_name"),
+    )

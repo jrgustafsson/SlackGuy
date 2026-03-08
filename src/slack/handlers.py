@@ -255,6 +255,11 @@ def _handle_message(event: dict, say, client, scope: str):
     if not text:
         return
 
+    # Allow DM users to override scope with a "global:" / "public:" prefix
+    if scope == "private" and re.match(r"^(global|public)\s*:\s*", text, re.IGNORECASE):
+        scope = "global"
+        text = re.sub(r"^(global|public)\s*:\s*", "", text, flags=re.IGNORECASE).strip()
+
     logger.info("Processing message from %s: %s", user_id, text[:100])
 
     intent = classify_intent(text)
@@ -324,6 +329,10 @@ def _handle_message(event: dict, say, client, scope: str):
 
         elif intent == "COMMAND:PR_STATUS":
             _handle_pr_status(text, say, thread_ts)
+
+        elif intent == "COMMAND:MONITOR":
+            from src.monitors.handler import handle_monitor
+            handle_monitor(text, user_id, channel_id, say, thread_ts)
 
         elif intent == "COMMAND:QUERY_DB":
             handled = _try_db_question(text, user_id, channel_id, say, thread_ts)

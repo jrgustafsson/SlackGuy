@@ -36,6 +36,8 @@ dependencies = [
     "pypdf>=4.0",
     "openpyxl>=3.1",
     "python-pptx>=0.6",
+    # Web monitoring
+    "feedparser>=6.0",
     # Utils
     "pydantic>=2.0",
     "pydantic-settings>=2.0",

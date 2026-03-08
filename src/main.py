@@ -198,6 +198,17 @@ def main():
             devops_config.sync_repos, devops_config.repo_sync_interval_hours,
         )
 
+    # Load web monitors from DB and schedule checks
+    from src.monitors.config import load_all_monitors
+    from src.monitors.scheduler import schedule_monitor_checks
+
+    monitor_configs = run_async(load_all_monitors())
+    if monitor_configs:
+        schedule_monitor_checks(scheduler, monitor_configs)
+        logger.info("Web monitors loaded: %d monitor(s)", len(monitor_configs))
+    else:
+        logger.info("No web monitors configured")
+
     logger.info("Scheduler started.")
 
     run_async(_reload_reminders())

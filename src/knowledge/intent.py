@@ -82,10 +82,14 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
     },
     "ACTION_POINTS": {
         "patterns": [
-            r"^(action\s*(?:points|items)|extract\s+actions?|meeting\s+actions?)\b",
+            r"^(create\s+)?action\s*(?:points?|items?)\b",
+            r"^(extract|get|find|list|create)\s+action\s*(?:points?|items?)\b",
+            r"^(extract|get|find|list|create)\s+actions?\b",
+            r"^actions\b",
+            r"^meeting\s+actions?\b",
         ],
         "description": "Extract action items from a thread or text",
-        "examples": ["action points", "extract actions from this meeting"],
+        "examples": ["action points", "actions", "create action points", "extract actions"],
     },
     "LEARN_THREAD": {
         "patterns": [r"^(learn|save|ingest)\s+(from\s+)?(this\s+)?thread\b"],
@@ -140,6 +144,18 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
         ],
         "description": "Show open pull requests across projects (like a PR nudge)",
         "examples": ["open prs", "pr status", "pr nudge", "prs to review"],
+    },
+    "MONITOR": {
+        "patterns": [
+            r"^monitor\s+(add|remove|delete|list|check|pause|resume|channel|status|interval)\b",
+            r"^monitors?\s*$",
+        ],
+        "description": "Manage web monitors (add/remove RSS feeds, news searches, web pages)",
+        "examples": [
+            "monitor add rss https://example.com/feed",
+            "monitor list",
+            "monitor remove acme-news",
+        ],
     },
 }
 
@@ -238,7 +254,7 @@ _COMMAND_KEYWORD_RE = re.compile(
     r"\b("
     r"goal|goals|epic|epics|sprint\s+(progress|status|goals?)"
     r"|digest|briefing|weekly\s+(summary|briefing|digest)"
-    r"|action\s*points?|extract\s+actions?"
+    r"|action\s*(?:points?|items?)|actions\b|extract\s+actions?"
     r"|catch\s*(me\s+)?up"
     r"|listen\s+here|stop\s+listening"
     r"|remind\s+me"
@@ -246,6 +262,7 @@ _COMMAND_KEYWORD_RE = re.compile(
     r"|(learn|save|ingest|read)\s+(from\s+)?https?://"
     r"|export"
     r"|create\s+(task|bug|issue|user\s*story|feature)"
+    r"|monitors?\b"
     r")\b",
     re.IGNORECASE,
 )
