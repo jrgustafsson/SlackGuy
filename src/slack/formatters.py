@@ -161,6 +161,18 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
+                    "*:briefcase: Meeting prep*\n"
+                    f"• `{mention} prep meeting with Acme`\n"
+                    f"• `{mention} meeting prep Oxiom`\n"
+                    "Generates a briefing from KB, CRM, DevOps, and monitors.\n"
+                ),
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
                     "*:thread: Learn from threads & URLs*\n"
                     f"• Reply `{mention} learn from this thread` inside any thread to "
                     "ingest the whole conversation\n"

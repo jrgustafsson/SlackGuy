@@ -38,6 +38,8 @@ src/
     goals.py           # Sprint goal/Epic progress tracking from Azure DevOps
     listening.py       # Per-channel passive listening state (bot_config table)
     actions.py         # Action point extraction from threads/text
+    followup.py        # Follow-up question generation after thread learning
+    meeting_prep.py    # Meeting prep briefing from all data sources
     url_learning.py    # Fetch and ingest content from URLs (web, SharePoint, DevOps)
     reminders.py       # Timed reminders (parsing, scheduling, delivery)
   monitors/
@@ -95,7 +97,8 @@ src/
 - **Thread conversation continuity**: In threads where the bot has already replied, it auto-responds to follow-up messages without requiring @mention — but only if at most 1 human user is in the thread (avoids interrupting 3-way conversations). Thread context (prior messages) is passed to the LLM for coherent multi-turn answers.
 - **Scoping**: Learnings are `global` (channel @mention), `channel`-scoped, or `private` (DM). Retrieval respects visibility.
 - **Passive listening**: Channels where `listen here` was invoked silently ingest all messages. State stored in `bot_config` table with key prefix `listen_channel:`.
-- **Thread learning**: `learn this thread` fetches full thread via Slack API and ingests all messages as a single episode.
+- **Thread learning**: `learn this thread` fetches full thread via Slack API and ingests all messages as a single episode. After ingestion, the bot generates 2-3 contextual follow-up questions (via `generate_follow_up_questions()`) to encourage adding more detail. Follow-ups only appear for threads with ≥3 messages and only when the LLM detects information gaps (`has_gaps: true`). User replies are classified as regular LEARNINGs — no infinite loop.
+- **Meeting prep**: `prep meeting with <topic>` generates a structured briefing by gathering data from all sources in parallel (KB, CRM/external DB, Azure DevOps, web monitors) via `asyncio.gather()`, then synthesizing with the LLM. Sections: Overview, Recent Activity, Open Items, News & Mentions, Suggested Talking Points. Gracefully skips sections when sources are unavailable.
 - **URL learning**: `learn from <url>` auto-detects URL type (DevOps wiki/repo, SharePoint, web) and fetches content via the appropriate API. SharePoint URLs authenticate via Graph API shares endpoint using existing connector credentials. DevOps URLs use the DevOps client. Web URLs use plain HTTP with HTML stripping. Source URL is preserved on the learning for citations.
 - **Slack formatting**: LLM output is converted from GitHub markdown to Slack mrkdwn: `**bold**` → `*bold*`, `### Header` → `*Header*`, language identifiers stripped from fenced code blocks. Long messages are split into multiple section blocks (3000-char Slack limit per block, 50-block limit per message).
 - **External DB querying**: Questions auto-route to external databases via keyword matching. Claude generates read-only SQL from schema + question. Falls back to knowledge base on 0 rows. Safety layers: SQL validation, sensitive column blocking, timeouts, row limits. Config via `external_databases.json` + env vars; silently disabled when missing.
@@ -146,3 +149,12 @@ See `.env.example` for full reference.
 ## Commit Convention
 
 All commits must use **brief, single-sentence messages**. No co-authored-by lines. No multi-line descriptions. Example: `Add passive channel listening feature`
+
+## New Feature Checklist
+
+When adding a new command or feature, always update **all** of these:
+1. `src/knowledge/intent.py` — Add to `COMMAND_DEFINITIONS` (patterns, description, examples) and `_COMMAND_KEYWORD_RE`
+2. `src/slack/handlers.py` — Add regex, dispatch case, and handler function
+3. `src/slack/formatters.py` — Add section to `help_blocks()`
+4. `src/llm/prompts.py` — Add system/user prompt constants if LLM is involved
+5. `CLAUDE.md` — Update project structure and key patterns sections

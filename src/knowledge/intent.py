@@ -67,6 +67,19 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
         "description": "Get a structured briefing on a topic",
         "examples": ["catch me up on Acme", "catch up on OTA issues"],
     },
+    "MEETING_PREP": {
+        "patterns": [
+            r"^(prep|prepare)\s+(for\s+)?(the\s+)?(meeting|call)\s+(with|about|for)\b",
+            r"^meeting\s+prep\b",
+            r"^(prep|prepare)\s+meeting\b",
+        ],
+        "description": "Generate a meeting prep briefing for a customer or topic",
+        "examples": [
+            "prep meeting with Acme",
+            "prepare for the call with Northwind",
+            "meeting prep Oxiom",
+        ],
+    },
     "EXPORT": {
         "patterns": [r"^export\b"],
         "description": "Export all learnings as JSON",
@@ -263,6 +276,7 @@ _COMMAND_KEYWORD_RE = re.compile(
     r"|export"
     r"|create\s+(task|bug|issue|user\s*story|feature)"
     r"|monitors?\b"
+    r"|(?:prep(?:are)?|meeting\s+prep)\s+(?:for\s+)?(?:the\s+)?(?:meeting|call)?"
     r")\b",
     re.IGNORECASE,
 )

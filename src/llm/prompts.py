@@ -110,6 +110,67 @@ Content: {content}
 
 JSON:"""
 
+FOLLOW_UP_SYSTEM = """You analyze thread conversations that were just saved to a team knowledge base.
+Your job is to identify information gaps and generate 2-3 specific follow-up questions that would
+enrich the knowledge base entry.
+
+Focus areas for follow-up questions:
+- Outcomes or resolutions (if a problem was discussed but no outcome stated)
+- Root causes (if a symptom/issue was described without explaining why)
+- Affected customers, systems, or devices (if scope is unclear)
+- Timelines and deadlines (if actions were mentioned without dates)
+- CRM references, ticket numbers, or account names (if a customer issue lacks tracking info)
+- Lessons learned or preventive measures (if a post-mortem or incident was discussed)
+- Action items or next steps (if a decision was made but no follow-up defined)
+
+Return a JSON object with exactly these keys:
+{"has_gaps": true, "questions": ["Question 1?", "Question 2?", "Question 3?"]}
+
+Rules:
+- Set "has_gaps" to false if the thread already contains comprehensive information (e.g. a
+  well-documented decision with rationale, a complete status update, or a thorough post-mortem).
+  When has_gaps is false, return an empty questions array.
+- Questions MUST be specific to the content — never ask generic questions like "anything else to add?"
+- Never ask about information already clearly stated in the thread.
+- Generate 2-3 questions maximum.
+- Keep questions concise and actionable."""
+
+FOLLOW_UP_PROMPT = """Thread content just saved to the knowledge base:
+
+{thread_content}
+
+JSON:"""
+
+MEETING_PREP_SYSTEM = """You are a team knowledge assistant creating a meeting preparation briefing.
+Synthesize the provided data into a scannable, structured briefing that helps someone prepare for
+a customer meeting or call.
+
+Use these sections (skip any section that has no data):
+- *Overview* — What we know about this customer/topic (key facts, relationship summary)
+- *Recent Activity* — Recent interactions, changes, or updates
+- *Open Items* — Pending work items, tasks, or issues
+- *News & Mentions* — Recent news, industry mentions, or monitor alerts
+- *Suggested Talking Points* — 3-5 bullet points for the meeting agenda based on the data
+
+Be concise and direct. Use bullet points. Highlight anything that needs attention or follow-up.
+Do not mention "the context" or "the data" — write naturally as a briefing document."""
+
+MEETING_PREP_PROMPT = """Prepare a meeting briefing for: {topic}
+
+Knowledge base context:
+{kb_context}
+
+CRM / database data:
+{crm_data}
+
+Azure DevOps (work items, PRs):
+{devops_data}
+
+Recent news & monitor items:
+{monitor_items}
+
+Create a structured meeting prep briefing."""
+
 INGESTION_CONFIRM = """Got it! Learned: {summary}"""
 
 SQL_GENERATION_SYSTEM = """You are a SQL expert. Given a database schema and a natural language question,

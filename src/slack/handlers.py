@@ -47,6 +47,10 @@ CATCHUP_RE = re.compile(r'catch\s*(?:me\s+)?up\s+(?:on\s+)?"?(.+?)"?\s*$', re.IG
 CONNECT_RE = re.compile(
     r"what\s+connects?\s+(.+?)\s+(?:to|and|with)\s+(.+?)[\?\s]*$", re.IGNORECASE
 )
+MEETING_PREP_RE = re.compile(
+    r"(?:prep(?:are)?|meeting\s+prep)\s+(?:for\s+)?(?:the\s+)?(?:meeting|call)?\s*(?:with|about|for)?\s*(.+?)$",
+    re.IGNORECASE,
+)
 CREATE_DEVOPS_RE = re.compile(
     r"^create\s+(task|bug|issue|user\s*story|feature)(?:\s+in\s+(\S+))?\s*:\s*(.+)$",
     re.IGNORECASE | re.DOTALL,
@@ -329,6 +333,9 @@ def _handle_message(event: dict, say, client, scope: str):
 
         elif intent == "COMMAND:PR_STATUS":
             _handle_pr_status(text, say, thread_ts)
+
+        elif intent == "COMMAND:MEETING_PREP":
+            _handle_meeting_prep(text, user_id, channel_id, say, thread_ts)
 
         elif intent == "COMMAND:MONITOR":
             from src.monitors.handler import handle_monitor
@@ -857,6 +864,21 @@ def _handle_pr_status(text, say, thread_ts):
         )
 
 
+def _handle_meeting_prep(text, user_id, channel_id, say, thread_ts):
+    """Generate a meeting prep briefing from all available data sources."""
+    from src.knowledge.meeting_prep import prepare_meeting_briefing
+
+    m = MEETING_PREP_RE.search(text)
+    topic = m.group(1).strip() if m else text.strip()
+    if not topic:
+        say(text="Please specify a topic, e.g. `prep meeting with Acme`", thread_ts=thread_ts)
+        return
+
+    say(text=f":briefcase: Preparing meeting briefing for *{topic}*...", thread_ts=thread_ts)
+    answer = _run_async(prepare_meeting_briefing(topic, user_id, channel_id))
+    _say_blocks(say, answer_blocks(answer), thread_ts, answer)
+
+
 def _handle_list(text, user_id, channel_id, say, thread_ts):
     if "my" in text.lower():
         learnings = list_learnings_sync(author_id=user_id, limit=10)
@@ -991,6 +1013,22 @@ def _handle_learn_thread(event, user_id, channel_id, scope, say, client, thread_
     count = len(lines)
     summary = f"Thread with {count} message{'s' if count != 1 else ''}"
     _say_blocks(say, learning_confirmation(learning, summary), thread_ts, f"Learned: {summary}")
+
+    # Generate follow-up questions (only for substantial threads)
+    if len(lines) >= 3:
+        try:
+            from src.knowledge.followup import generate_follow_up_questions
+
+            combined_text = "\n".join(lines)
+            questions = _run_async(generate_follow_up_questions(combined_text))
+            if questions:
+                follow_up = ":thinking_face: *Want to add more context?*\n"
+                for i, q in enumerate(questions, 1):
+                    follow_up += f"{i}. {q}\n"
+                follow_up += "\n_Just reply in this thread and I'll save it._"
+                say(text=follow_up, thread_ts=thread_ts)
+        except Exception:
+            logger.debug("Follow-up question generation failed", exc_info=True)
 
 
 def _handle_learn_url(text, user_id, channel_id, scope, say, client, thread_ts):
