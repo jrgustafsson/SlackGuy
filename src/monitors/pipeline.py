@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 _MAX_CONTENT_FOR_LLM = 2000
 _INTER_ITEM_DELAY = 2.0  # seconds between LLM calls
+_MAX_POST_AGE_DAYS = 60  # don't post items older than this to the news channel
 _cached_monitor_context: str | None = None
 
 _SOURCE_MAP: dict[str, BaseSource] = {
@@ -120,10 +121,16 @@ async def run_monitor_check(
             learning_id = None
             was_posted = False
 
+            # Check if item is too old to post
+            too_old = False
+            if item.published_at:
+                age = datetime.now(timezone.utc) - item.published_at
+                too_old = age.days > _MAX_POST_AGE_DAYS
+
             # Determine action
             action = "skip"
             if relevance >= 0.6 and is_interesting:
-                action = "post+ingest"
+                action = "ingest-only (old)" if too_old else "post+ingest"
             elif relevance >= 0.3:
                 action = "ingest-only"
             logger.info(
@@ -158,8 +165,8 @@ async def run_monitor_check(
                 )
                 learning_id = learning.id
 
-            # Score >= 0.6 and interesting: post to news channel
-            if relevance >= 0.6 and is_interesting and slack_client:
+            # Score >= 0.6 and interesting: post to news channel (skip old items)
+            if relevance >= 0.6 and is_interesting and slack_client and not too_old:
                 was_posted = await _post_to_channel(
                     slack_client, config, item, summary, category,
                     learning_id=learning_id,

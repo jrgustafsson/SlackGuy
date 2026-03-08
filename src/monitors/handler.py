@@ -354,6 +354,7 @@ def _format_check_result(name, result) -> str:
     _action_icon = {
         "post+ingest": ":mega:",
         "ingest-only": ":brain:",
+        "ingest-only (old)": ":calendar:",
         "skip": ":fast_forward:",
     }
 
@@ -371,7 +372,7 @@ def _format_check_result(name, result) -> str:
     lines.append("")
     lines.append(
         "_:mega: posted (≥0.6) · :brain: ingested (≥0.3) · "
-        ":fast_forward: skipped (<0.3)_"
+        ":fast_forward: skipped (<0.3) · :calendar: not posted (>60 days old)_"
     )
     return "\n".join(lines)
 
