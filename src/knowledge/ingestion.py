@@ -3,10 +3,12 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
+from src.config import settings
 from src.db.database import async_session
 from src.db.models import Learning
 from src.graph.client import add_episode
-from src.llm.prompts import GRAPHITI_EXTRACTION_INSTRUCTIONS
+from src.llm.client import achat
+from src.llm.prompts import GRAPHITI_EXTRACTION_INSTRUCTIONS, TRANSLATE_PROMPT, TRANSLATE_SYSTEM
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +17,34 @@ _INTER_EPISODE_DELAY = 3.0  # seconds
 
 # Episodes longer than this are split into paragraphs for better extraction
 _CHUNK_THRESHOLD = 1500
+
+
+def _is_english(text: str) -> bool:
+    """Detect if text is English using langdetect."""
+    try:
+        from langdetect import detect
+        return detect(text) == "en"
+    except Exception:
+        return True  # Assume English on detection failure
+
+
+async def _translate_to_english(text: str) -> str:
+    """Translate text to English if not already English. Preserves proper nouns."""
+    if _is_english(text):
+        return text
+    try:
+        logger.info("Translating non-English learning to English (%d chars)", len(text))
+        result = await achat(
+            prompt=TRANSLATE_PROMPT.format(text=text),
+            system=TRANSLATE_SYSTEM,
+            model=settings.extraction_model,
+            max_tokens=4000,
+            temperature=0.1,
+        )
+        return result.strip() if result else text
+    except Exception:
+        logger.warning("Translation failed, using original text", exc_info=True)
+        return text
 
 
 def _split_into_chunks(text: str) -> list[str]:
@@ -66,6 +96,9 @@ async def ingest_learning(
         "channel_id": channel_id,
         "source_url": source_url,
     }
+
+    # Translate non-English content before ingestion
+    text = await _translate_to_english(text)
 
     # Prefix content with author attribution for graph provenance
     attributed_text = text
@@ -134,6 +167,9 @@ async def ingest_messages(
         "channel_id": channel_id,
         "source_url": source_url,
     }
+
+    # Translate non-English messages before ingestion
+    messages = [await _translate_to_english(msg) for msg in messages]
 
     episode_ids = []
     for i, msg in enumerate(messages, 1):

@@ -1076,6 +1076,7 @@ def _learn_single_url(url, user_id, channel_id, scope, say, thread_ts):
 
     try:
         content, source_type, title = _run_async(fetch_url_content(url))
+        logger.info("URL fetch OK: type=%s, title=%s, len=%d", source_type, title, len(content))
     except Exception as e:
         logger.exception("Failed to fetch URL: %s", url)
         if say:
@@ -1086,6 +1087,7 @@ def _learn_single_url(url, user_id, channel_id, scope, say, thread_ts):
         return None
 
     try:
+        logger.info("Ingesting URL content: %s (%d chars)", url[:120], len(content))
         learning = _run_async(
             ingest_learning(
                 text=content,
@@ -1097,11 +1099,12 @@ def _learn_single_url(url, user_id, channel_id, scope, say, thread_ts):
                 source_type=source_type,
             )
         )
-    except Exception:
+        logger.info("URL ingestion OK: learning_id=%s", learning.id)
+    except Exception as e:
         logger.exception("Failed to ingest URL content: %s", url)
         if say:
             _say_blocks(
-                say, error_block("Failed to process the content from that URL."),
+                say, error_block(f"Failed to process the content from that URL: {e}"),
                 thread_ts, "Error",
             )
         return None

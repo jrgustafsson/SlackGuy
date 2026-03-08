@@ -57,16 +57,68 @@ def _get_extension(path: str) -> str:
     return ""
 
 
+def _extract_html_title(html: str) -> str:
+    """Extract the <title> tag content from HTML."""
+    m = re.search(r"<title[^>]*>(.*?)</title>", html, re.DOTALL | re.IGNORECASE)
+    return m.group(1).strip() if m else ""
+
+
 def _strip_html(html: str) -> str:
-    """Basic HTML to text conversion — strip tags, decode entities."""
-    text = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", html, flags=re.DOTALL | re.IGNORECASE)
-    text = re.sub(r"<(br|p|div|h[1-6]|li|tr)[^>]*>", "\n", text, flags=re.IGNORECASE)
-    text = re.sub(r"<[^>]+>", "", text)
-    text = text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-    text = text.replace("&quot;", '"').replace("&#39;", "'").replace("&nbsp;", " ")
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    text = re.sub(r"[ \t]+", " ", text)
-    return text.strip()
+    """HTML to text conversion — removes noise, preserves content structure."""
+    # Remove non-content elements entirely
+    for tag in ("script", "style", "nav", "footer", "header", "noscript", "svg",
+                "iframe", "form", "button", "select", "input"):
+        html = re.sub(
+            rf"<{tag}[^>]*>.*?</{tag}>", "", html, flags=re.DOTALL | re.IGNORECASE
+        )
+    # Remove self-closing non-content tags (meta, link, img without alt)
+    html = re.sub(r"<(meta|link|img|source|track)\b[^>]*/?>", "", html, flags=re.IGNORECASE)
+    # Remove HTML comments
+    html = re.sub(r"<!--.*?-->", "", html, flags=re.DOTALL)
+    # Remove <head> block (meta tags, links, etc.)
+    html = re.sub(r"<head[^>]*>.*?</head>", "", html, flags=re.DOTALL | re.IGNORECASE)
+    # Remove common non-content containers (cookie banners, ads, sidebars, menus)
+    html = re.sub(
+        r'<(div|section|aside|span)[^>]*('
+        r'cookie|consent|gdpr|banner|popup|modal|advert|sidebar|menu|'
+        r'social|share|newsletter|subscribe|related-posts'
+        r')[^>]*>.*?</\1>',
+        "", html, flags=re.DOTALL | re.IGNORECASE,
+    )
+    # Section/article boundaries get double newlines to preserve document structure
+    html = re.sub(
+        r"<(section|article|main|aside)[^>]*>", "\n\n", html, flags=re.IGNORECASE
+    )
+    html = re.sub(r"</(section|article|main|aside)>", "\n\n", html, flags=re.IGNORECASE)
+    # Headings get newlines with emphasis marker for readability
+    html = re.sub(
+        r"<(h[1-6])[^>]*>(.*?)</\1>",
+        lambda m: f"\n\n{m.group(2).strip()}\n", html, flags=re.DOTALL | re.IGNORECASE,
+    )
+    # Block elements to single newlines
+    html = re.sub(
+        r"<(br|p|div|li|tr|blockquote|figcaption|dd|dt)[^>]*>",
+        "\n", html, flags=re.IGNORECASE,
+    )
+    # List markers
+    html = re.sub(r"<ul[^>]*>", "\n", html, flags=re.IGNORECASE)
+    html = re.sub(r"<ol[^>]*>", "\n", html, flags=re.IGNORECASE)
+    # Table cells get spacing
+    html = re.sub(r"<(td|th)[^>]*>", " | ", html, flags=re.IGNORECASE)
+    # Strip remaining tags
+    html = re.sub(r"<[^>]+>", "", html)
+    # Decode common HTML entities
+    html = html.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+    html = html.replace("&quot;", '"').replace("&#39;", "'").replace("&nbsp;", " ")
+    html = html.replace("&mdash;", "—").replace("&ndash;", "–").replace("&hellip;", "…")
+    # Decode numeric entities
+    html = re.sub(r"&#(\d+);", lambda m: chr(int(m.group(1))), html)
+    html = re.sub(r"&#x([0-9a-fA-F]+);", lambda m: chr(int(m.group(1), 16)), html)
+    # Clean up whitespace — preserve paragraph breaks
+    html = re.sub(r"[ \t]+", " ", html)
+    html = re.sub(r" *\n *", "\n", html)
+    html = re.sub(r"\n{3,}", "\n\n", html)
+    return html.strip()
 
 
 async def fetch_url_content(url: str) -> tuple[str, str, str]:
@@ -247,8 +299,23 @@ async def _fetch_sharepoint(url: str) -> tuple[str, str, str]:
 
 async def _fetch_web_page(url: str, source_type: str = "web") -> tuple[str, str, str]:
     """Fetch a web page and extract text content."""
-    async with httpx.AsyncClient(follow_redirects=True, timeout=30.0) as client:
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        ),
+    }
+    async with httpx.AsyncClient(
+        follow_redirects=True, timeout=30.0, headers=headers,
+    ) as client:
         resp = await client.get(url)
+        logger.info(
+            "URL fetch response: status=%d, content_type=%s, size=%d, url=%s",
+            resp.status_code,
+            resp.headers.get("content-type", "unknown")[:60],
+            len(resp.content),
+            url[:120],
+        )
         resp.raise_for_status()
 
     content_type = resp.headers.get("content-type", "")
@@ -271,11 +338,16 @@ async def _fetch_web_page(url: str, source_type: str = "web") -> tuple[str, str,
     else:
         text = resp.text
 
+    logger.info("URL text extracted: %d chars (content_type=%s, ext=%s)", len(text.strip()), content_type[:40], ext)
+
     if len(text.strip()) < _MIN_TEXT_LENGTH:
         raise ValueError(f"Page has too little content ({len(text.strip())} chars)")
 
-    parsed = urlparse(url)
-    path = unquote(parsed.path).rstrip("/")
-    title = path.rsplit("/", 1)[-1] if path else parsed.netloc
+    # Try to get a meaningful title: <title> tag > URL path > hostname
+    title = _extract_html_title(resp.text) if "html" in content_type.lower() else ""
+    if not title:
+        parsed = urlparse(url)
+        path = unquote(parsed.path).rstrip("/")
+        title = path.rsplit("/", 1)[-1] if path else parsed.netloc
 
     return text[:_MAX_CONTENT_LENGTH], source_type, title

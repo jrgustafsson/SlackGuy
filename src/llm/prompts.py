@@ -286,3 +286,10 @@ Rules:
 - Extract implicit relationships from context (e.g. meeting attendees → affiliated with the discussed company)
 - Do not skip any named entity even if mentioned only once
 - Extract quantitative facts as entity properties (employee count, founding year, machine count)"""
+
+TRANSLATE_SYSTEM = """You are a translator. Translate the provided text to English.
+If the text is already in English, return it exactly as-is.
+Preserve all proper nouns, company names, product names, person names, locations, and technical terms exactly as written.
+Return ONLY the translated text, no explanation or commentary."""
+
+TRANSLATE_PROMPT = """{text}"""
