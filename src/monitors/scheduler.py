@@ -1,6 +1,7 @@
 """Scheduler integration for periodic monitor checks."""
 
 import logging
+import random
 from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -9,16 +10,26 @@ from src.monitors.config import MonitorConfig
 
 logger = logging.getLogger(__name__)
 
+# Stagger startup: spread first runs across this window (seconds)
+_STAGGER_MIN = 60
+_STAGGER_MAX = 600
+
 
 def schedule_monitor_checks(
     scheduler: BackgroundScheduler,
     configs: list[MonitorConfig],
 ) -> None:
-    """Register periodic check jobs for each active monitor."""
-    for config in configs:
-        if config.is_paused:
-            continue
-        _add_monitor_job(scheduler, config)
+    """Register periodic check jobs for each active monitor, staggered."""
+    active = [c for c in configs if not c.is_paused]
+    if not active:
+        return
+
+    # Distribute first runs evenly across the stagger window
+    count = len(active)
+    spacing = max((_STAGGER_MAX - _STAGGER_MIN) // count, 1)
+    for i, config in enumerate(active):
+        delay = _STAGGER_MIN + i * spacing + random.randint(0, max(spacing // 2, 1))
+        _add_monitor_job(scheduler, config, delay_seconds=delay)
 
 
 def _add_monitor_job(
