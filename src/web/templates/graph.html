@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Knowledge Graph - KnowledgeBase{% endblock %}
+{% block content %}
+<h1 style="margin-bottom: 24px;">Knowledge Graph</h1>
+
+<div class="stats">
+    <div class="stat">
+        <div class="value">{{ total_entities }}</div>
+        <div class="label">Entities</div>
+    </div>
+    <div class="stat">
+        <div class="value">{{ total_relationships }}</div>
+        <div class="label">Relationships</div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="tabs">
+        <a href="/graph?tab=entities&search={{ search }}" {% if tab == 'entities' %}class="active"{% endif %}>Entities</a>
+        <a href="/graph?tab=relationships&search={{ search }}" {% if tab == 'relationships' %}class="active"{% endif %}>Relationships</a>
+    </div>
+
+    <form class="search-bar" method="get" action="/graph">
+        <input type="hidden" name="tab" value="{{ tab }}">
+        <input type="search" name="search" placeholder="Search by entity name..." value="{{ search }}">
+        <button type="submit" class="btn btn-primary">Search</button>
+    </form>
+
+    {% if tab == 'entities' %}
+    <table>
+        <thead>
+            <tr><th>Entity</th><th>Summary</th><th>Created</th></tr>
+        </thead>
+        <tbody>
+            {% for e in items %}
+            <tr>
+                <td><strong>{{ e.name }}</strong></td>
+                <td style="font-size:13px;">{{ e.summary or '' }}</td>
+                <td class="text-muted" style="white-space:nowrap;">{{ e.created_at[:16] if e.created_at else '' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="text-muted" style="text-align:center;">No entities found.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <table>
+        <thead>
+            <tr><th>Source</th><th>Relationship</th><th>Target</th><th>Fact</th></tr>
+        </thead>
+        <tbody>
+            {% for r in items %}
+            <tr>
+                <td>{{ r.source_entity }}</td>
+                <td><code>{{ r.name }}</code></td>
+                <td>{{ r.target_entity }}</td>
+                <td style="font-size:13px;">{{ r.fact }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-muted" style="text-align:center;">No relationships found.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+
+    {% if total_pages > 1 %}
+    <div class="pagination">
+        {% for p in range(1, total_pages + 1) %}
+        <a href="/graph?tab={{ tab }}&search={{ search }}&page={{ p }}" {% if p == page %}class="active"{% endif %}>{{ p }}</a>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

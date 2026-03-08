@@ -86,9 +86,126 @@ async def get_entity_neighborhood(
     return results
 
 
+async def get_episode_facts(episode_id: str, limit: int = 20) -> list[dict]:
+    """Fetch relationships extracted from a specific Graphiti episode."""
+    driver = _get_driver()
+    query = """
+    MATCH (s:Entity)-[r]->(t:Entity)
+    WHERE r.fact IS NOT NULL AND $episode_id IN r.episodes
+    RETURN r.fact AS fact, r.name AS name,
+           s.name AS source_entity, t.name AS target_entity
+    LIMIT $limit
+    """
+    results = []
+    async with driver.session() as session:
+        result = await session.run(query, episode_id=episode_id, limit=limit)
+        async for record in result:
+            results.append({
+                "fact": record.get("fact", ""),
+                "name": record.get("name", ""),
+                "source_entity": record.get("source_entity", ""),
+                "target_entity": record.get("target_entity", ""),
+            })
+    return results
+
+
 async def count_entities() -> int:
     driver = _get_driver()
     async with driver.session() as session:
         result = await session.run("MATCH (e:Entity) RETURN count(e) AS cnt")
         record = await result.single()
         return record["cnt"] if record else 0
+
+
+async def list_entities(
+    search: str = "", limit: int = 50, offset: int = 0,
+) -> list[dict]:
+    """List entities with optional name search filter, ordered by name."""
+    driver = _get_driver()
+    if search:
+        query = """
+        MATCH (e:Entity)
+        WHERE toLower(e.name) CONTAINS toLower($search)
+        RETURN e.name AS name, e.summary AS summary, e.created_at AS created_at
+        ORDER BY e.name
+        SKIP $offset
+        LIMIT $limit
+        """
+        params = {"search": search, "limit": limit, "offset": offset}
+    else:
+        query = """
+        MATCH (e:Entity)
+        RETURN e.name AS name, e.summary AS summary, e.created_at AS created_at
+        ORDER BY e.name
+        SKIP $offset
+        LIMIT $limit
+        """
+        params = {"limit": limit, "offset": offset}
+
+    results = []
+    async with driver.session() as session:
+        result = await session.run(query, **params)
+        async for record in result:
+            results.append({
+                "name": record.get("name", ""),
+                "summary": record.get("summary", ""),
+                "created_at": str(record.get("created_at", "")),
+            })
+    return results
+
+
+async def count_relationships() -> int:
+    """Count total relationships (edges) in the graph."""
+    driver = _get_driver()
+    async with driver.session() as session:
+        result = await session.run(
+            "MATCH ()-[r]->() WHERE r.fact IS NOT NULL RETURN count(r) AS cnt"
+        )
+        record = await result.single()
+        return record["cnt"] if record else 0
+
+
+async def list_relationships(
+    entity_name: str = "", limit: int = 50, offset: int = 0,
+) -> list[dict]:
+    """List relationships/edges with optional entity name filter, ordered by created_at DESC."""
+    driver = _get_driver()
+    if entity_name:
+        query = """
+        MATCH (s:Entity)-[r]->(t:Entity)
+        WHERE r.fact IS NOT NULL
+          AND (toLower(s.name) CONTAINS toLower($entity_name)
+               OR toLower(t.name) CONTAINS toLower($entity_name))
+        RETURN r.fact AS fact, r.name AS name,
+               s.name AS source_entity, t.name AS target_entity,
+               r.created_at AS created_at
+        ORDER BY r.created_at DESC
+        SKIP $offset
+        LIMIT $limit
+        """
+        params = {"entity_name": entity_name, "limit": limit, "offset": offset}
+    else:
+        query = """
+        MATCH (s:Entity)-[r]->(t:Entity)
+        WHERE r.fact IS NOT NULL
+        RETURN r.fact AS fact, r.name AS name,
+               s.name AS source_entity, t.name AS target_entity,
+               r.created_at AS created_at
+        ORDER BY r.created_at DESC
+        SKIP $offset
+        LIMIT $limit
+        """
+        params = {"limit": limit, "offset": offset}
+
+    results = []
+    async with driver.session() as session:
+        result = await session.run(query, **params)
+        async for record in result:
+            results.append({
+                "fact": record.get("fact", ""),
+                "name": record.get("name", ""),
+                "source_entity": record.get("source_entity", ""),
+                "target_entity": record.get("target_entity", ""),
+                "created_at": str(record.get("created_at", "")),
+            })
+    return results

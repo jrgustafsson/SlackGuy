@@ -6,7 +6,21 @@
 <div class="card">
     <form class="search-bar" method="get" action="/learnings">
         <input type="search" name="search" placeholder="Search learnings..." value="{{ search }}">
-        <input type="text" name="author" placeholder="Filter by author ID" value="{{ author }}" style="max-width:200px;">
+        <input type="text" name="author" placeholder="Filter by author" value="{{ author }}" style="max-width:200px;">
+        <select name="scope" style="max-width:140px;">
+            <option value="">All scopes</option>
+            <option value="global" {% if scope == "global" %}selected{% endif %}>global</option>
+            <option value="channel" {% if scope == "channel" %}selected{% endif %}>channel</option>
+            <option value="private" {% if scope == "private" %}selected{% endif %}>private</option>
+        </select>
+        <select name="source_type" style="max-width:160px;">
+            <option value="">All sources</option>
+            <option value="slack" {% if source_type == "slack" %}selected{% endif %}>Slack</option>
+            <option value="web" {% if source_type == "web" %}selected{% endif %}>Web</option>
+            <option value="web_monitor" {% if source_type == "web_monitor" %}selected{% endif %}>Monitor</option>
+            <option value="sharepoint" {% if source_type == "sharepoint" %}selected{% endif %}>SharePoint</option>
+            <option value="azure_devops" {% if source_type == "azure_devops" %}selected{% endif %}>DevOps</option>
+        </select>
         <button type="submit" class="btn btn-primary">Search</button>
     </form>
 
@@ -15,21 +29,23 @@
             <tr>
                 <th>Author</th>
                 <th>Learning</th>
+                <th>Source</th>
                 <th>Scope</th>
                 <th>Date</th>
             </tr>
         </thead>
         <tbody>
             {% for lr in learnings %}
-            <tr>
+            <tr style="cursor:pointer;" onclick="window.location='/learnings/{{ lr.id }}'">
                 <td>{{ lr.author_name or lr.author_id }}</td>
                 <td><span class="text-truncate">{{ lr.original_text }}</span></td>
+                <td><span class="badge badge-{{ lr.source_type or 'slack' }}">{{ lr.source_type or 'slack' }}</span></td>
                 <td><span class="badge badge-{{ lr.scope }}">{{ lr.scope }}</span></td>
-                <td class="text-muted">{{ lr.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                <td class="text-muted" style="white-space:nowrap;">{{ lr.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
             </tr>
             {% else %}
             <tr>
-                <td colspan="4" class="text-muted" style="text-align:center;">No learnings found.</td>
+                <td colspan="5" class="text-muted" style="text-align:center;">No learnings found.</td>
             </tr>
             {% endfor %}
         </tbody>
@@ -38,7 +54,7 @@
     {% if total_pages > 1 %}
     <div class="pagination">
         {% for p in range(1, total_pages + 1) %}
-        <a href="/learnings?search={{ search }}&author={{ author }}&page={{ p }}" {% if p == page %}class="active"{% endif %}>{{ p }}</a>
+        <a href="/learnings?search={{ search }}&author={{ author }}&scope={{ scope }}&source_type={{ source_type }}&page={{ p }}" {% if p == page %}class="active"{% endif %}>{{ p }}</a>
         {% endfor %}
     </div>
     {% endif %}

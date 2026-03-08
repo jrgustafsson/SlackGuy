@@ -51,6 +51,8 @@ async def list_learnings(
     author_id: str | None = None,
     channel_id: str | None = None,
     search_text: str | None = None,
+    scope: str | None = None,
+    source_type: str | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> list[Learning]:
@@ -62,6 +64,10 @@ async def list_learnings(
             stmt = stmt.where(Learning.channel_id == channel_id)
         if search_text:
             stmt = stmt.where(Learning.original_text.ilike(f"%{search_text}%"))
+        if scope:
+            stmt = stmt.where(Learning.scope == scope)
+        if source_type:
+            stmt = stmt.where(Learning.source_type == source_type)
         stmt = stmt.order_by(Learning.created_at.desc()).limit(limit).offset(offset)
         result = await session.execute(stmt)
         return list(result.scalars().all())
@@ -112,6 +118,8 @@ async def soft_delete_learning(learning_id: uuid.UUID, author_id: str) -> bool:
 async def count_learnings(
     author_id: str | None = None,
     since: datetime | None = None,
+    scope: str | None = None,
+    source_type: str | None = None,
 ) -> int:
     async with async_session() as session:
         from sqlalchemy import func
@@ -121,6 +129,10 @@ async def count_learnings(
             stmt = stmt.where(Learning.author_id == author_id)
         if since:
             stmt = stmt.where(Learning.created_at >= since)
+        if scope:
+            stmt = stmt.where(Learning.scope == scope)
+        if source_type:
+            stmt = stmt.where(Learning.source_type == source_type)
         result = await session.execute(stmt)
         return result.scalar_one()
 

@@ -9,8 +9,20 @@
         <div class="label">Total Learnings</div>
     </div>
     <div class="stat">
+        <div class="value">{{ week_learnings }}</div>
+        <div class="label">This Week</div>
+    </div>
+    <div class="stat">
         <div class="value">{{ total_entities }}</div>
-        <div class="label">Entities Discovered</div>
+        <div class="label">Entities</div>
+    </div>
+    <div class="stat">
+        <div class="value">{{ total_relationships }}</div>
+        <div class="label">Relationships</div>
+    </div>
+    <div class="stat">
+        <div class="value">{{ total_monitors }}</div>
+        <div class="label">Active Monitors</div>
     </div>
 </div>
 
@@ -18,7 +30,9 @@
     <h2>Quick Actions</h2>
     <p style="margin-bottom: 12px;">Use the Slack bot to add learnings and ask questions. Or browse the dashboard:</p>
     <a href="/learnings" class="btn btn-primary" style="margin-right: 8px;">Browse Learnings</a>
-    <a href="/analytics" class="btn btn-primary" style="margin-right: 8px;">View Analytics</a>
+    <a href="/graph" class="btn btn-primary" style="margin-right: 8px;">Knowledge Graph</a>
+    <a href="/analytics" class="btn btn-primary" style="margin-right: 8px;">Analytics</a>
+    <a href="/admin" class="btn btn-primary" style="margin-right: 8px;">Settings</a>
     <a href="/admin/api/export" class="btn btn-primary">Export JSON</a>
 </div>
 {% endblock %}

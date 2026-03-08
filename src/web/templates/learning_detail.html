@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Learning Detail - KnowledgeBase{% endblock %}
+{% block content %}
+<p style="margin-bottom: 16px;"><a href="/learnings?search={{ request.query_params.get('search', '') }}&author={{ request.query_params.get('author', '') }}">&larr; Back to learnings</a></p>
+
+{% if message %}
+<div class="alert alert-success">{{ message }}</div>
+{% endif %}
+
+<div class="card">
+    <h2>Learning Details</h2>
+    <dl class="detail-grid" style="margin-bottom: 16px;">
+        <dt>ID</dt>
+        <dd><code>{{ learning.id }}</code></dd>
+        <dt>Author</dt>
+        <dd>{{ learning.author_name or 'Unknown' }} <span class="text-muted">({{ learning.author_id }})</span></dd>
+        <dt>Scope</dt>
+        <dd><span class="badge badge-{{ learning.scope }}">{{ learning.scope }}</span></dd>
+        <dt>Source</dt>
+        <dd><span class="badge badge-{{ learning.source_type or 'slack' }}">{{ learning.source_type or 'slack' }}</span></dd>
+        {% if learning.source_url %}
+        <dt>Source URL</dt>
+        <dd><a href="{{ learning.source_url }}" target="_blank" rel="noopener">{{ learning.source_url[:100] }}{% if learning.source_url|length > 100 %}...{% endif %}</a></dd>
+        {% endif %}
+        {% if learning.channel_id %}
+        <dt>Channel</dt>
+        <dd><code>{{ learning.channel_id }}</code></dd>
+        {% endif %}
+        <dt>Created</dt>
+        <dd>{{ learning.created_at.strftime('%Y-%m-%d %H:%M:%S UTC') }}</dd>
+        {% if learning.updated_at and learning.updated_at != learning.created_at %}
+        <dt>Updated</dt>
+        <dd>{{ learning.updated_at.strftime('%Y-%m-%d %H:%M:%S UTC') }}</dd>
+        {% endif %}
+        {% if learning.graphiti_ep_id %}
+        <dt>Graph Episodes</dt>
+        <dd><code style="font-size:12px;">{{ learning.graphiti_ep_id }}</code></dd>
+        {% endif %}
+    </dl>
+</div>
+
+<div class="card">
+    <h2>Content</h2>
+    <div class="text-wrap" style="max-width:100%;">{{ learning.original_text }}</div>
+</div>
+
+{% if graph_facts %}
+<div class="card">
+    <h2>Extracted Knowledge (Neo4j)</h2>
+    <table>
+        <thead>
+            <tr><th>Source Entity</th><th>Relationship</th><th>Target Entity</th><th>Fact</th></tr>
+        </thead>
+        <tbody>
+            {% for fact in graph_facts %}
+            <tr>
+                <td>{{ fact.source_entity }}</td>
+                <td><code>{{ fact.name }}</code></td>
+                <td>{{ fact.target_entity }}</td>
+                <td style="font-size:13px;">{{ fact.fact }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+<div class="card">
+    <h2 style="color:#e74c3c;">Delete Learning</h2>
+    <p class="text-muted" style="margin-bottom:12px;">This will soft-delete the learning from PostgreSQL. Graph data in Neo4j is preserved.</p>
+    <form hx-delete="/admin/api/learnings/{{ learning.id }}" hx-confirm="Are you sure you want to delete this learning?" hx-swap="none"
+          onsubmit="setTimeout(function(){window.location='/learnings';}, 500);">
+        <button type="submit" class="btn btn-danger">Delete Learning</button>
+    </form>
+</div>
+{% endblock %}

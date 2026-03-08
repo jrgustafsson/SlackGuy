@@ -1,16 +1,75 @@
 {% extends "base.html" %}
-{% block title %}Admin - KnowledgeBase{% endblock %}
+{% block title %}Settings - KnowledgeBase{% endblock %}
 {% block content %}
-<h1 style="margin-bottom: 24px;">Admin</h1>
+<h1 style="margin-bottom: 24px;">Settings</h1>
+
+{% if message %}
+<div class="alert alert-success" id="flash">{{ message }}</div>
+{% endif %}
 
 <div class="card">
-    <h2>Bot Configuration</h2>
-    <form hx-post="/admin/api/config" hx-swap="none" style="display:flex; gap:8px; margin-bottom:16px;">
-        <input type="text" name="key" placeholder="Config key" style="max-width:200px;" required>
-        <input type="text" name="value" placeholder="Config value" required>
-        <button type="submit" class="btn btn-primary">Save</button>
+    <h2>Monitor Settings</h2>
+    <form method="post" action="/admin/settings">
+        <input type="hidden" name="section" value="monitor">
+        <div class="form-group">
+            <label>Monitor Context <span class="text-muted">(team/industry description for relevance scoring)</span></label>
+            <textarea name="monitor_context" rows="3" placeholder="We are Terna, a machine control company. Our competitors include Trimble, Topcon, and Leica...">{{ settings.monitor_context or '' }}</textarea>
+        </div>
+        <div class="form-group">
+            <label>News Channel ID</label>
+            <input type="text" name="monitor_news_channel" value="{{ settings.monitor_news_channel or '' }}" placeholder="C0123ABCDEF">
+        </div>
+        <div class="form-group">
+            <label>Posting Threshold <span class="text-muted">(0.0 - 1.0, items scoring above this are posted)</span></label>
+            <input type="text" name="monitor_post_threshold" value="{{ settings.monitor_post_threshold or '0.7' }}" placeholder="0.7" style="max-width:120px;">
+        </div>
+        <button type="submit" class="btn btn-primary">Save Monitor Settings</button>
     </form>
+</div>
 
+<div class="card">
+    <h2>Digest & Notification Settings</h2>
+    <form method="post" action="/admin/settings">
+        <input type="hidden" name="section" value="digest">
+        <div class="form-group">
+            <label>Digest Channel ID</label>
+            <input type="text" name="digest_channel_id" value="{{ settings.digest_channel_id or '' }}" placeholder="C0123ABCDEF">
+        </div>
+        <div class="form-group">
+            <label>Project Channels <span class="text-muted">(format: Project1:C123,Project2:C456)</span></label>
+            <input type="text" name="digest_project_channels" value="{{ settings.digest_project_channels or '' }}" placeholder="Oxiom:C0123ABC,Cloo:C456DEF">
+        </div>
+        <button type="submit" class="btn btn-primary">Save Digest Settings</button>
+    </form>
+</div>
+
+<div class="card">
+    <h2>LLM Model Configuration</h2>
+    <form method="post" action="/admin/settings">
+        <input type="hidden" name="section" value="models">
+        <div class="form-group">
+            <label>Intent Model <span class="text-muted">(fast classifier)</span></label>
+            <input type="text" name="intent_model" value="{{ settings.intent_model or '' }}" placeholder="gemini-2.5-flash">
+        </div>
+        <div class="form-group">
+            <label>Extraction Model <span class="text-muted">(entity extraction, translation)</span></label>
+            <input type="text" name="extraction_model" value="{{ settings.extraction_model or '' }}" placeholder="gemini-2.5-flash">
+        </div>
+        <div class="form-group">
+            <label>Synthesis Model <span class="text-muted">(answer generation)</span></label>
+            <input type="text" name="synthesis_model" value="{{ settings.synthesis_model or '' }}" placeholder="claude-sonnet-4-6">
+        </div>
+        <div class="form-group">
+            <label>SQL Model <span class="text-muted">(external DB queries)</span></label>
+            <input type="text" name="sql_model" value="{{ settings.sql_model or '' }}" placeholder="claude-haiku-4-5-20251001">
+        </div>
+        <button type="submit" class="btn btn-primary">Save Model Settings</button>
+    </form>
+</div>
+
+<div class="card">
+    <h2>All Bot Configuration</h2>
+    <p class="text-muted" style="margin-bottom:12px;">Raw key-value configuration stored in the database. Internal keys (listen_channel:*, monitor_feed:*) are managed by Slack commands.</p>
     <table>
         <thead>
             <tr><th>Key</th><th>Value</th></tr>
@@ -19,7 +78,7 @@
             {% for key, value in config.items() %}
             <tr>
                 <td><code>{{ key }}</code></td>
-                <td>{{ value }}</td>
+                <td style="max-width:500px; word-break:break-word;">{{ value[:200] }}{% if value|length > 200 %}...{% endif %}</td>
             </tr>
             {% else %}
             <tr><td colspan="2" class="text-muted">No configuration entries.</td></tr>
