@@ -169,7 +169,7 @@ async def run_monitor_check(
             if relevance >= 0.6 and is_interesting and slack_client and not too_old:
                 was_posted = await _post_to_channel(
                     slack_client, config, item, summary, category,
-                    learning_id=learning_id,
+                    learning_id=learning_id, score=relevance,
                 )
 
             await _record_item(
@@ -348,7 +348,7 @@ async def _get_news_channel() -> str:
 
 async def _post_to_channel(
     slack_client, config: MonitorConfig, item: FetchedItem,
-    summary: str, category: str, learning_id=None,
+    summary: str, category: str, learning_id=None, score: float | None = None,
 ) -> bool:
     """Post an interesting item to the news channel."""
     from src.slack.formatters import monitor_news_blocks
@@ -371,6 +371,7 @@ async def _post_to_channel(
         published=published,
         monitor_name=config.display_name or config.name,
         learning_id=str(learning_id) if learning_id else None,
+        score=score,
     )
 
     try:

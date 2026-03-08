@@ -500,7 +500,7 @@ def goal_progress_blocks(
 def monitor_news_blocks(
     title: str, url: str, summary: str, source_name: str,
     category: str, published: str = "", monitor_name: str = "",
-    learning_id: str | None = None,
+    learning_id: str | None = None, score: float | None = None,
 ) -> list[dict]:
     """Format a monitor news item for posting to the news channel."""
     emoji_map = {
@@ -531,6 +531,8 @@ def monitor_news_blocks(
     if monitor_name and monitor_name != source_name:
         context_parts.append(f"Monitor: {monitor_name}")
     context_parts.append(f"Category: {category}")
+    if score is not None:
+        context_parts.append(f"Score: {score:.2f}")
     if published:
         context_parts.append(published)
     if learning_id:
