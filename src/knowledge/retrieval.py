@@ -65,8 +65,10 @@ async def answer_question(
             f"Current question: {question}"
         )
 
+    # Only ask the LLM to include a Sources section when we have actual source links
+    prompt_template = SYNTHESIS_WITH_SOURCES_PROMPT if source_links else SYNTHESIS_PROMPT
     answer = await achat(
-        SYNTHESIS_WITH_SOURCES_PROMPT.format(context=context, question=prompt_question),
+        prompt_template.format(context=context, question=prompt_question),
         system=SYNTHESIS_SYSTEM,
         model=settings.synthesis_model,
         max_tokens=1500,
