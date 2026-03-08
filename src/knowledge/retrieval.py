@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 import uuid
@@ -7,7 +8,7 @@ from sqlalchemy import cast, func, or_, select, ARRAY, String, Text
 from src.db.database import async_session
 from src.db.models import Learning, QueryLog
 from src.graph.client import search as graphiti_search
-from src.graph.queries import find_paths_between
+from src.graph.queries import find_paths_between, get_entity_neighborhood
 from src.llm.client import achat
 from src.llm.prompts import (
     CATCHUP_PROMPT,
@@ -50,6 +51,10 @@ async def answer_question(
         return answer
 
     results = _deduplicate(results)
+
+    # Expand with neighborhood facts for entities found in search results
+    results = await _expand_with_neighborhood(results)
+
     context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
 
     # Always include source links so users can verify and trace information
@@ -136,6 +141,7 @@ async def catchup(
         return answer
 
     results = _deduplicate(results)
+    results = await _expand_with_neighborhood(results)
     context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
 
     source_links = await _find_source_links_from_results(results)
@@ -223,6 +229,42 @@ def catchup_sync(
 ) -> str:
     from src.async_loop import run_async
     return run_async(catchup(topic, user_id, channel_id))
+
+
+async def _expand_with_neighborhood(results: list[dict]) -> list[dict]:
+    """Expand search results with neighborhood facts for discovered entities."""
+    entity_names = [
+        r.get("name", "")
+        for r in results
+        if r.get("type") == "entity_summary" and r.get("name")
+    ]
+    if not entity_names:
+        return results
+
+    try:
+        tasks = [
+            get_entity_neighborhood(name, max_hops=2, limit=10)
+            for name in entity_names[:3]
+        ]
+        all_neighbors = await asyncio.gather(*tasks, return_exceptions=True)
+
+        existing_facts = {r.get("fact", "").lower().strip() for r in results}
+        for neighbors in all_neighbors:
+            if isinstance(neighbors, Exception):
+                continue
+            for nf in neighbors:
+                fact_key = nf.get("fact", "").lower().strip()
+                if fact_key and fact_key not in existing_facts:
+                    results.append({
+                        "fact": nf["fact"],
+                        "name": nf.get("name", ""),
+                        "created_at": "",
+                    })
+                    existing_facts.add(fact_key)
+    except Exception:
+        logger.debug("Neighborhood expansion failed, continuing with search results only")
+
+    return results
 
 
 def _deduplicate(results: list[dict]) -> list[dict]:

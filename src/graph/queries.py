@@ -57,6 +57,35 @@ async def get_recent_entities(days: int = 7, limit: int = 20) -> list[dict]:
     return results
 
 
+async def get_entity_neighborhood(
+    entity_name: str, max_hops: int = 2, limit: int = 20,
+) -> list[dict]:
+    """Fetch all facts within N hops of a named entity."""
+    driver = _get_driver()
+    query = """
+    MATCH (e:Entity) WHERE toLower(e.name) CONTAINS toLower($entity_name)
+    MATCH path = (e)-[*1..{max_hops}]-(connected:Entity)
+    UNWIND relationships(path) AS r
+    WITH DISTINCT r
+    WHERE r.fact IS NOT NULL
+    RETURN r.fact AS fact, r.name AS name,
+           startNode(r).name AS source_entity, endNode(r).name AS target_entity
+    LIMIT $limit
+    """.replace("{max_hops}", str(max_hops))
+
+    results = []
+    async with driver.session() as session:
+        result = await session.run(query, entity_name=entity_name, limit=limit)
+        async for record in result:
+            results.append({
+                "fact": record["fact"],
+                "name": record["name"],
+                "source_entity": record["source_entity"],
+                "target_entity": record["target_entity"],
+            })
+    return results
+
+
 async def count_entities() -> int:
     driver = _get_driver()
     async with driver.session() as session:

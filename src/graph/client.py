@@ -6,6 +6,15 @@ from graphiti_core import Graphiti
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.embedder.voyage import VoyageAIEmbedder, VoyageAIEmbedderConfig
 from graphiti_core.llm_client.config import LLMConfig
+from graphiti_core.search.search_config import (
+    EdgeReranker,
+    EdgeSearchConfig,
+    EdgeSearchMethod,
+    NodeReranker,
+    NodeSearchConfig,
+    NodeSearchMethod,
+    SearchConfig,
+)
 from neo4j import AsyncGraphDatabase
 
 from src.config import settings
@@ -125,6 +134,7 @@ async def add_episode(
     metadata: dict | None = None,
     group_id: str = "global",
     reference_time: datetime | None = None,
+    custom_extraction_instructions: str | None = None,
 ) -> str:
     g = get_graphiti()
     ref_time = reference_time or datetime.now(timezone.utc)
@@ -145,13 +155,18 @@ async def add_episode(
     async with _episode_semaphore:
         for attempt in range(_MAX_RETRIES):
             try:
-                result = await g.add_episode(
+                ep_kwargs = dict(
                     name=f"learning_{ref_time.isoformat()}",
                     episode_body=content,
                     source_description=source_desc,
                     group_id=group_id,
                     reference_time=ref_time,
                 )
+                if custom_extraction_instructions:
+                    ep_kwargs["custom_extraction_instructions"] = (
+                        custom_extraction_instructions
+                    )
+                result = await g.add_episode(**ep_kwargs)
                 if hasattr(result, "episode"):
                     return str(result.episode.uuid)
                 return str(result)
@@ -175,14 +190,34 @@ async def search(
 ) -> list[dict]:
     g = get_graphiti()
 
-    kwargs: dict = {"query": query, "num_results": num_results}
-    if group_ids:
-        kwargs["group_ids"] = group_ids
+    config = SearchConfig(
+        edge_config=EdgeSearchConfig(
+            search_methods=[
+                EdgeSearchMethod.cosine_similarity,
+                EdgeSearchMethod.bm25,
+                EdgeSearchMethod.bfs,
+            ],
+            reranker=EdgeReranker.rrf,
+            bfs_max_depth=2,
+        ),
+        node_config=NodeSearchConfig(
+            search_methods=[
+                NodeSearchMethod.cosine_similarity,
+                NodeSearchMethod.bm25,
+            ],
+            reranker=NodeReranker.rrf,
+        ),
+        limit=num_results,
+    )
 
-    results = await g.search(**kwargs)
+    results = await g.search_(
+        query=query,
+        config=config,
+        group_ids=group_ids,
+    )
 
     formatted = []
-    for edge in results:
+    for edge in getattr(results, "edges", []):
         entry: dict = {
             "fact": edge.fact if hasattr(edge, "fact") else str(edge),
             "name": edge.name if hasattr(edge, "name") else "",
@@ -195,4 +230,19 @@ async def search(
         if hasattr(edge, "episodes") and edge.episodes:
             entry["episodes"] = list(edge.episodes)
         formatted.append(entry)
+
+    # Include entity node summaries as supplementary context
+    seen_names = {r.get("name", "").lower() for r in formatted}
+    for node in getattr(results, "nodes", []):
+        name = getattr(node, "name", "")
+        summary = getattr(node, "summary", "")
+        if name and summary and name.lower() not in seen_names:
+            formatted.append({
+                "fact": f"{name}: {summary}",
+                "name": name,
+                "created_at": str(getattr(node, "created_at", "")),
+                "type": "entity_summary",
+            })
+            seen_names.add(name.lower())
+
     return formatted

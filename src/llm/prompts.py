@@ -255,3 +255,34 @@ DB_SYNTHESIS_PROMPT = """Database query results from {db_name}:
 
 {team_context}
 Question: {question}"""
+
+GRAPHITI_EXTRACTION_INSTRUCTIONS = """Extract ALL entities and relationships from the text.
+
+Entity types to extract:
+- People: names, roles, titles (including parenthetical roles like "Name (Manager)")
+- Companies and organizations: including informal/abbreviated names and subsidiaries
+- Products, platforms, technologies, and tools
+- Teams and departments
+- Locations, cities, and regions
+- Projects, contracts, and initiatives
+
+Relationship types to extract:
+- Ownership: owns, owned by, subsidiary of (follow full chains: if A owns B owns C, extract A-owns-B AND B-owns-C)
+- Employment: works at, works for, employed by, role at, manager of
+- Partnership: works with, partners with, collaborates with
+- Membership: part of, belongs to, member of
+- Usage: uses, runs, operates, built with, equipped with, works in (product)
+- Location: based in, located in, headquarters in
+- Customer/business: customer of, prospect, supplier to, subcontractor for
+- Association: related to, connected to, involved in
+- Quantitative: has N employees, has N machines, founded in year
+
+Rules:
+- For compound statements (e.g. "Pelle works with Anders at company X"), extract EACH pairwise relationship: Pelle-works_at-X, Anders-works_at-X, Pelle-works_with-Anders
+- For ownership chains (e.g. "A owned by B owned by C"), extract each link separately
+- For lists of people associated with a company, create a relationship for each person
+- When a person's role is mentioned (even in parentheses), create a has_role relationship
+- Preserve proper nouns exactly as written
+- Extract implicit relationships from context (e.g. meeting attendees → affiliated with the discussed company)
+- Do not skip any named entity even if mentioned only once
+- Extract quantitative facts as entity properties (employee count, founding year, machine count)"""

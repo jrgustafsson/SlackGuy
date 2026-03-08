@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from src.db.database import async_session
 from src.db.models import Learning
 from src.graph.client import add_episode
+from src.llm.prompts import GRAPHITI_EXTRACTION_INSTRUCTIONS
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +87,7 @@ async def ingest_learning(
             source=episode_source,
             metadata=metadata,
             group_id=group_id,
+            custom_extraction_instructions=GRAPHITI_EXTRACTION_INSTRUCTIONS,
         )
         episode_ids.append(ep_id)
         logger.info("Graphiti episode created: %s (group: %s, chunk %d/%d)",
@@ -142,6 +144,7 @@ async def ingest_messages(
             source="slack",
             metadata=metadata,
             group_id=group_id,
+            custom_extraction_instructions=GRAPHITI_EXTRACTION_INSTRUCTIONS,
         )
         episode_ids.append(ep_id)
         logger.info("Graphiti episode %d/%d created: %s", i, len(messages), ep_id)
