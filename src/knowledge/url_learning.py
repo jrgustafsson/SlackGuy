@@ -57,6 +57,33 @@ def _get_extension(path: str) -> str:
     return ""
 
 
+# Map common content-types to file extensions
+_CONTENT_TYPE_MAP = {
+    "application/pdf": ".pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+    "application/msword": ".docx",
+    "application/vnd.ms-excel": ".xlsx",
+    "application/vnd.ms-powerpoint": ".pptx",
+    "text/plain": ".txt",
+    "text/markdown": ".md",
+    "text/csv": ".csv",
+    "application/json": ".json",
+    "application/xml": ".xml",
+    "text/xml": ".xml",
+    "application/x-yaml": ".yaml",
+    "text/yaml": ".yaml",
+}
+
+
+def _content_type_to_ext(content_type: str) -> str:
+    """Map a Content-Type header to a file extension."""
+    # Strip charset and parameters: "application/pdf; charset=utf-8" -> "application/pdf"
+    mime = content_type.split(";")[0].strip().lower()
+    return _CONTENT_TYPE_MAP.get(mime, "")
+
+
 def _extract_html_title(html: str) -> str:
     """Extract the <title> tag content from HTML."""
     m = re.search(r"<title[^>]*>(.*?)</title>", html, re.DOTALL | re.IGNORECASE)
@@ -321,21 +348,24 @@ async def _fetch_web_page(url: str, source_type: str = "web") -> tuple[str, str,
     content_type = resp.headers.get("content-type", "")
     ext = _get_extension(url)
 
-    # Handle binary document types via existing parser
-    if ext in _BINARY_DOC_EXTENSIONS or "application/pdf" in content_type:
-        from src.connectors.parser import parse_document
-        parse_ext = ext if ext in _BINARY_DOC_EXTENSIONS else ".pdf"
+    # Map content-type to file extension for proper parsing
+    ext_from_ct = _content_type_to_ext(content_type)
+
+    # Determine the best extension: URL extension > content-type inference
+    parse_ext = ext if ext in (_BINARY_DOC_EXTENSIONS | _TEXT_EXTENSIONS) else ext_from_ct
+
+    from src.connectors.parser import parse_document
+
+    if parse_ext in _BINARY_DOC_EXTENSIONS:
         text = parse_document(resp.content, parse_ext)
-    elif "application/vnd.openxmlformats-officedocument.wordprocessingml" in content_type:
-        from src.connectors.parser import parse_document
-        text = parse_document(resp.content, ".docx")
-    elif ext in _TEXT_EXTENSIONS:
-        text = resp.text
-    elif "text/plain" in content_type or "text/markdown" in content_type:
-        text = resp.text
+    elif parse_ext in _TEXT_EXTENSIONS:
+        text = resp.content.decode("utf-8", errors="replace")
     elif "text/html" in content_type or "html" in content_type.lower():
         text = _strip_html(resp.text)
+    elif "text/plain" in content_type or "text/markdown" in content_type:
+        text = resp.text
     else:
+        # Last resort: try plain text
         text = resp.text
 
     logger.info("URL text extracted: %d chars (content_type=%s, ext=%s)", len(text.strip()), content_type[:40], ext)
