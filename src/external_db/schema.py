@@ -115,6 +115,8 @@ def _format_ddl(
             col_schema, col_table, col_name, data_type, nullable = col
             quoted_name = f'"{col_name}"' if col_name != col_name.lower() else col_name
             col_def = f"  {quoted_name} {data_type}"
+            if data_type in ("json", "jsonb"):
+                col_def += "  -- NOT usable in GROUP BY/DISTINCT; cast to text if needed"
             if nullable == "NO":
                 col_def += " NOT NULL"
 

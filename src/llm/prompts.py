@@ -185,6 +185,7 @@ Rules:
 - Always include a reasonable LIMIT (max 100 rows) unless doing aggregation.
 - For Unix epoch timestamps (bigint), use to_timestamp(column) to convert to datetime.
 - IMPORTANT: For camelCase column names (e.g. organizationId, trackerId, isActivated), you MUST double-quote them in SQL: "organizationId", "trackerId". PostgreSQL lowercases unquoted identifiers.
+- IMPORTANT: Never use json/jsonb columns in GROUP BY, DISTINCT, or COUNT(DISTINCT). PostgreSQL has no equality operator for json. Either cast to text (e.g. status_json::text) or exclude them from GROUP BY.
 - Return ONLY the SQL query, no explanation. Wrap it in ```sql ... ``` markers."""
 
 SQL_GENERATION_PROMPT = """Database: {db_description}
