@@ -326,6 +326,44 @@ def _handle_resume(name, say, thread_ts):
     say(text=f":arrow_forward: Monitor `{name}` resumed.", thread_ts=thread_ts)
 
 
+def _format_check_result(name, result) -> str:
+    """Format a MonitorCheckResult into a readable Slack message."""
+    lines = [f":white_check_mark: *`{name}`* — fetched {result.fetched}, "
+             f"new {result.new}, processed {result.processed}"]
+
+    if not result.items:
+        if result.fetched == 0:
+            lines.append("_No items fetched (feed may be empty or unreachable)._")
+        elif result.new == 0:
+            lines.append("_All items already seen._")
+        return "\n".join(lines)
+
+    # Action emoji
+    _action_icon = {
+        "post+ingest": ":mega:",
+        "ingest-only": ":brain:",
+        "skip": ":fast_forward:",
+    }
+
+    for item in result.items:
+        icon = _action_icon.get(item.action, ":grey_question:")
+        title = item.title if len(item.title) <= 60 else item.title[:57] + "..."
+        line = (
+            f"{icon} `{item.score:.2f}` {item.category} | *{title}*"
+        )
+        if item.summary:
+            line += f"\n     _{item.summary}_"
+        lines.append(line)
+
+    # Legend
+    lines.append("")
+    lines.append(
+        "_:mega: posted (≥0.6) · :brain: ingested (≥0.3) · "
+        ":fast_forward: skipped (<0.3)_"
+    )
+    return "\n".join(lines)
+
+
 def _handle_check(name, say, thread_ts):
     config = run_async(load_monitor(name))
     if not config:
@@ -338,8 +376,8 @@ def _handle_check(name, say, thread_ts):
     from src.slack.app import get_slack_client
 
     slack_client = get_slack_client()
-    count = run_async(run_monitor_check(config, slack_client))
-    say(text=f":white_check_mark: Check complete for `{name}`: {count} new item(s).", thread_ts=thread_ts)
+    result = run_async(run_monitor_check(config, slack_client))
+    say(text=_format_check_result(name, result), thread_ts=thread_ts)
 
 
 def _handle_check_all(say, thread_ts):
@@ -355,15 +393,16 @@ def _handle_check_all(say, thread_ts):
     from src.slack.app import get_slack_client
 
     slack_client = get_slack_client()
-    total = 0
+    all_lines: list[str] = []
     for m in active:
         try:
-            count = run_async(run_monitor_check(m, slack_client))
-            total += count
+            result = run_async(run_monitor_check(m, slack_client))
+            all_lines.append(_format_check_result(m.name, result))
         except Exception:
             logger.warning("Check failed for monitor %s", m.name, exc_info=True)
+            all_lines.append(f":warning: `{m.name}` — check failed")
 
-    say(text=f":white_check_mark: All checks complete: {total} new item(s) total.", thread_ts=thread_ts)
+    say(text="\n\n".join(all_lines), thread_ts=thread_ts)
 
 
 def _handle_set_channel(channel, say, thread_ts):

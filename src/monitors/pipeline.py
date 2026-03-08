@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -49,35 +50,60 @@ _CATEGORY_EMOJI = {
 }
 
 
-async def run_monitor_check(config: MonitorConfig, slack_client=None) -> int:
-    """Run a full check cycle for a monitor. Returns count of new items processed."""
+@dataclass
+class CheckResult:
+    """Result of a single item check — used for Slack feedback."""
+    title: str
+    score: float
+    category: str
+    interesting: bool
+    action: str  # "post+ingest", "ingest-only", "skip"
+    summary: str
+
+
+@dataclass
+class MonitorCheckResult:
+    """Aggregate result of a monitor check cycle."""
+    fetched: int = 0
+    new: int = 0
+    processed: int = 0
+    items: list[CheckResult] = field(default_factory=list)
+
+
+async def run_monitor_check(
+    config: MonitorConfig, slack_client=None,
+) -> MonitorCheckResult:
+    """Run a full check cycle for a monitor."""
+    result = MonitorCheckResult()
+
     source = _SOURCE_MAP.get(config.type)
     if not source:
         logger.warning("Unknown monitor type: %s", config.type)
-        return 0
+        return result
 
     # Check robots.txt for non-search sources
     if config.type != "search" and not check_robots_txt(config.url):
         logger.info("Monitor %s: blocked by robots.txt for %s", config.name, config.url)
-        return 0
+        return result
 
     try:
         items = await source.fetch_items(config.url)
     except Exception:
         logger.warning("Monitor %s: fetch failed", config.name, exc_info=True)
-        return 0
+        return result
 
+    result.fetched = len(items)
     if not items:
         logger.info("Monitor %s: no items fetched", config.name)
-        return 0
+        return result
 
     new_items = await _filter_seen(config.name, items)
+    result.new = len(new_items)
     if not new_items:
         logger.info("Monitor %s: all %d items already seen", config.name, len(items))
-        return 0
+        return result
 
     logger.info("Monitor %s: %d new items to process", config.name, len(new_items))
-    processed = 0
 
     for item in new_items:
         try:
@@ -90,15 +116,32 @@ async def run_monitor_check(config: MonitorConfig, slack_client=None) -> int:
             learning_id = None
             was_posted = False
 
+            # Determine action
+            action = "skip"
+            if relevance >= 0.6 and is_interesting:
+                action = "post+ingest"
+            elif relevance >= 0.3:
+                action = "ingest-only"
+            logger.info(
+                "Monitor %s | %s | score=%.2f interesting=%s category=%s -> %s",
+                config.name, item.title[:50], relevance, is_interesting, category, action,
+            )
+
+            result.items.append(CheckResult(
+                title=item.title[:80],
+                score=relevance,
+                category=category,
+                interesting=is_interesting,
+                action=action,
+                summary=summary[:120] if summary else "",
+            ))
+
             # Score >= 0.3: ingest as learning
             if relevance >= 0.3:
-                # Include source attribution, original content, and LLM summary
-                # so the knowledge graph has rich provenance for retrieval
                 text_parts = [f"[Source: {item.source_name}]", f"Title: {item.title}"]
                 if summary:
                     text_parts.append(f"\n{summary}")
                 if item.content:
-                    # Include original content (capped) for graph extraction
                     text_parts.append(f"\n{item.content[:1000]}")
                 learning_text = "\n".join(text_parts)
 
@@ -125,9 +168,9 @@ async def run_monitor_check(config: MonitorConfig, slack_client=None) -> int:
                 was_posted=was_posted,
                 learning_id=learning_id,
             )
-            processed += 1
+            result.processed += 1
 
-            if processed < len(new_items):
+            if result.processed < len(new_items):
                 await asyncio.sleep(_INTER_ITEM_DELAY)
 
         except Exception:
@@ -136,8 +179,10 @@ async def run_monitor_check(config: MonitorConfig, slack_client=None) -> int:
                 config.name, item.external_id, exc_info=True,
             )
 
-    logger.info("Monitor %s: processed %d/%d new items", config.name, processed, len(new_items))
-    return processed
+    logger.info(
+        "Monitor %s: processed %d/%d new items", config.name, result.processed, len(new_items),
+    )
+    return result
 
 
 async def _filter_seen(
@@ -187,10 +232,25 @@ async def _score_relevance(item: FetchedItem, keywords: list[str]) -> dict:
         raw = raw.strip()
         if raw.startswith("```"):
             raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0]
-        return json.loads(raw)
-    except (json.JSONDecodeError, Exception):
-        logger.warning("Failed to parse relevance score for: %s", item.title[:60])
-        # Default: low relevance, still ingest
+        result = json.loads(raw)
+        logger.info(
+            "Relevance score for '%s': %s",
+            item.title[:60], json.dumps(result, ensure_ascii=False),
+        )
+        return result
+    except json.JSONDecodeError:
+        logger.warning(
+            "Failed to parse relevance JSON for '%s'. Raw LLM output: %s",
+            item.title[:60], raw[:500],
+        )
+        return {
+            "relevance_score": 0.4,
+            "category": "other",
+            "summary": item.title,
+            "is_interesting": False,
+        }
+    except Exception:
+        logger.warning("LLM call failed for '%s'", item.title[:60], exc_info=True)
         return {
             "relevance_score": 0.4,
             "category": "other",

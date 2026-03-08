@@ -63,7 +63,10 @@ def _run_check(config: MonitorConfig) -> None:
 
     try:
         slack_client = get_slack_client()
-        count = run_async(run_monitor_check(config, slack_client))
-        logger.info("Scheduled monitor check for '%s' complete: %d new items", config.name, count)
+        result = run_async(run_monitor_check(config, slack_client))
+        logger.info(
+            "Scheduled monitor check for '%s' complete: fetched=%d new=%d processed=%d",
+            config.name, result.fetched, result.new, result.processed,
+        )
     except Exception:
         logger.exception("Scheduled monitor check failed for '%s'", config.name)
