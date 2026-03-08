@@ -2,7 +2,7 @@ import logging
 import time
 import uuid
 from src.config import settings
-from sqlalchemy import cast, func, or_, select, ARRAY, String
+from sqlalchemy import cast, func, or_, select, ARRAY, String, Text
 
 from src.db.database import async_session
 from src.db.models import Learning, QueryLog
@@ -291,7 +291,7 @@ async def _find_source_links_from_results(
         # Use PostgreSQL array overlap (&&) for exact element matching
         # instead of LIKE substring matching on comma-separated strings
         ep_list = list(episode_ids)
-        ep_array = cast(ep_list, ARRAY(String))
+        ep_array = cast(ep_list, ARRAY(Text))
         overlap_condition = func.string_to_array(
             Learning.graphiti_ep_id, ","
         ).op("&&")(ep_array)
