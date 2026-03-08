@@ -14,8 +14,19 @@ import httpx
 logger = logging.getLogger(__name__)
 
 USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
+
+# Shared HTTP headers for all web fetching.
+# Save-Data signals the server to return lighter content (fewer images, simpler layout).
+# media=print in Accept tells content-negotiation-aware servers we prefer print-friendly HTML.
+HTTP_HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Save-Data": "on",
+    "Sec-CH-Prefers-Reduced-Data": "?1",
+    "Accept": "text/html;media=print, text/html;q=0.9, text/plain;q=0.8, */*;q=0.7",
+}
 
 # Cache parsed robots.txt per domain (refreshed daily)
 _robots_cache: dict[str, tuple[RobotFileParser, float]] = {}

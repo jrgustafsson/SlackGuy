@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-from src.monitors.sources.base import BaseSource, FetchedItem, USER_AGENT
+from src.monitors.sources.base import BaseSource, FetchedItem, HTTP_HEADERS
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +18,7 @@ class WebPageSource(BaseSource):
     async def fetch_items(self, url: str) -> list[FetchedItem]:
         try:
             async with httpx.AsyncClient(
-                headers={"User-Agent": USER_AGENT},
+                headers=HTTP_HEADERS,
                 follow_redirects=True,
                 timeout=30.0,
             ) as client:

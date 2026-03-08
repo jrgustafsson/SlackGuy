@@ -6,7 +6,7 @@ from urllib.parse import urljoin
 
 import httpx
 
-from src.monitors.sources.base import USER_AGENT
+from src.monitors.sources.base import HTTP_HEADERS
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +94,7 @@ async def detect_url_type(url: str) -> tuple[str, list[dict]]:
     """
     try:
         async with httpx.AsyncClient(
-            headers={"User-Agent": USER_AGENT},
+            headers=HTTP_HEADERS,
             follow_redirects=True,
             timeout=20.0,
         ) as client:

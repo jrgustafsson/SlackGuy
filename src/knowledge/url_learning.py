@@ -348,14 +348,10 @@ async def _fetch_sharepoint(url: str) -> tuple[str, str, str]:
 
 async def _fetch_web_page(url: str, source_type: str = "web") -> tuple[str, str, str]:
     """Fetch a web page and extract text content."""
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        ),
-    }
+    from src.monitors.sources.base import HTTP_HEADERS
+
     async with httpx.AsyncClient(
-        follow_redirects=True, timeout=30.0, headers=headers,
+        follow_redirects=True, timeout=30.0, headers=HTTP_HEADERS,
     ) as client:
         resp = await client.get(url)
         logger.info(
