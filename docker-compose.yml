@@ -10,6 +10,7 @@ x-logging: &default-logging
 services:
   neo4j:
     image: neo4j:5-community
+    restart: unless-stopped
     logging: *default-logging
     volumes:
       - neo4j_data:/data
@@ -24,6 +25,7 @@ services:
 
   postgres:
     image: postgres:16
+    restart: unless-stopped
     logging: *default-logging
     volumes:
       - pg_data:/var/lib/postgresql/data
@@ -39,6 +41,7 @@ services:
 
   bot:
     build: .
+    restart: unless-stopped
     logging: *default-logging
     depends_on:
       neo4j:
@@ -67,6 +70,7 @@ services:
 
   web:
     build: .
+    restart: unless-stopped
     profiles: ["web"]
     logging: *default-logging
     command: uvicorn src.web.app:app --host 0.0.0.0 --port 8000

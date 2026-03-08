@@ -220,6 +220,8 @@ def main():
         handler.start()
     except KeyboardInterrupt:
         logger.info("Shutting down...")
+    except Exception:
+        logger.critical("Socket Mode handler crashed — process will exit", exc_info=True)
     finally:
         scheduler.shutdown(wait=False)
         run_async(close_engines())
