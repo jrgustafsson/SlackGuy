@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from src.config import settings
 from src.db.database import async_session
-from src.db.models import MonitorItem
+from src.db.models import Learning, MonitorItem
 from src.knowledge.ingestion import ingest_learning
 from src.llm.client import chat
 from src.llm.prompts import MONITOR_RELEVANCE_PROMPT, MONITOR_RELEVANCE_SYSTEM
@@ -175,23 +175,31 @@ async def run_monitor_check(
                 summary=summary[:120] if summary else "",
             ))
 
-            # Score >= 0.3: ingest as learning
+            # Score >= 0.3: ingest as learning (skip if URL already in knowledge base)
             if relevance >= 0.3:
-                text_parts = [f"[Source: {item.source_name}]", f"Title: {item.title}"]
-                if summary:
-                    text_parts.append(f"\n{summary}")
-                if item.content:
-                    text_parts.append(f"\n{item.content[:1000]}")
-                learning_text = "\n".join(text_parts)
+                existing_id = await _find_existing_learning(item.url)
+                if existing_id:
+                    logger.info(
+                        "Monitor %s: URL already in KB, skipping ingestion: %s",
+                        config.name, item.url[:80],
+                    )
+                    learning_id = existing_id
+                else:
+                    text_parts = [f"[Source: {item.source_name}]", f"Title: {item.title}"]
+                    if summary:
+                        text_parts.append(f"\n{summary}")
+                    if item.content:
+                        text_parts.append(f"\n{item.content[:1000]}")
+                    learning_text = "\n".join(text_parts)
 
-                learning = await ingest_learning(
-                    text=learning_text,
-                    author_id=f"monitor:{config.name}",
-                    author_name=item.source_name or config.display_name or config.name,
-                    source_url=item.url[:2000] if item.url else None,
-                    source_type="web_monitor",
-                )
-                learning_id = learning.id
+                    learning = await ingest_learning(
+                        text=learning_text,
+                        author_id=f"monitor:{config.name}",
+                        author_name=item.source_name or config.display_name or config.name,
+                        source_url=item.url[:2000] if item.url else None,
+                        source_type="web_monitor",
+                    )
+                    learning_id = learning.id
 
             # Score >= threshold and interesting: post to news channel (skip old items)
             if relevance >= post_threshold and is_interesting and slack_client and not too_old:
@@ -227,26 +235,70 @@ async def run_monitor_check(
 async def _filter_seen(
     monitor_name: str, items: list[FetchedItem]
 ) -> list[FetchedItem]:
-    """Filter out items already in monitor_items table."""
+    """Filter out items already seen or ingested (within this monitor or across monitors)."""
     external_ids = [item.external_id for item in items]
     async with async_session() as session:
-        stmt = select(MonitorItem.external_id, MonitorItem.content_hash).where(
+        # Same-monitor dedup: check external_id, content_hash, and learning_id
+        stmt = select(
+            MonitorItem.external_id, MonitorItem.content_hash, MonitorItem.learning_id,
+        ).where(
             MonitorItem.monitor_name == monitor_name,
             MonitorItem.external_id.in_(external_ids),
         )
         result = await session.execute(stmt)
-        seen = {row.external_id: row.content_hash for row in result}
+        seen = {
+            row.external_id: (row.content_hash, row.learning_id)
+            for row in result
+        }
+
+        # Cross-monitor dedup: skip items whose URL was already ingested by any monitor
+        item_urls = [item.url for item in items if item.url]
+        cross_seen_urls: set[str] = set()
+        if item_urls:
+            stmt2 = select(MonitorItem.url).where(
+                MonitorItem.monitor_name != monitor_name,
+                MonitorItem.url.in_(item_urls),
+                MonitorItem.learning_id.isnot(None),
+            )
+            result2 = await session.execute(stmt2)
+            cross_seen_urls = {row.url for row in result2}
 
     new_items = []
+    skipped_cross = 0
     for item in items:
+        # Skip if already ingested by another monitor
+        if item.url and item.url in cross_seen_urls:
+            skipped_cross += 1
+            continue
+
         c_hash = content_hash(item.content)
         if item.external_id not in seen:
             new_items.append(item)
-        elif seen[item.external_id] != c_hash:
-            # Content changed — treat as new
-            new_items.append(item)
+        else:
+            old_hash, old_learning_id = seen[item.external_id]
+            # Only re-process if content changed AND wasn't already ingested
+            if old_hash != c_hash and old_learning_id is None:
+                new_items.append(item)
 
+    if skipped_cross:
+        logger.info(
+            "Monitor %s: %d items skipped (already ingested by other monitors)",
+            monitor_name, skipped_cross,
+        )
     return new_items
+
+
+async def _find_existing_learning(url: str):
+    """Find an existing learning with this source_url (avoids duplicate ingestion)."""
+    if not url:
+        return None
+    async with async_session() as session:
+        stmt = select(Learning.id).where(
+            Learning.source_url == url,
+            Learning.is_deleted == False,
+        ).limit(1)
+        result = await session.execute(stmt)
+        return result.scalar_one_or_none()
 
 
 def _extract_json(raw: str) -> dict | None:
