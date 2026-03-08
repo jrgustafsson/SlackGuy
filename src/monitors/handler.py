@@ -164,7 +164,45 @@ def _handle_add_url(url: str, rest: str, user_id: str, say, thread_ts):
     from src.monitors.discovery import detect_url_type
     url_type, discovered_feeds = run_async(detect_url_type(url))
 
-    # Create the primary monitor
+    # If the URL is a web page and we found RSS feeds, prefer the RSS feeds
+    # and skip the web_page monitor to avoid duplicate articles.
+    if url_type == "web_page" and discovered_feeds:
+        added_feeds: list[str] = []
+        for feed in discovered_feeds:
+            feed_url = feed["url"]
+            feed_title = feed.get("title", "")
+            feed_name = generate_monitor_name("rss", feed_url)
+
+            if run_async(load_monitor(feed_name)):
+                added_feeds.append(f"`{feed_name}` (already exists)")
+                continue
+
+            feed_config = MonitorConfig(
+                name=feed_name,
+                type="rss",
+                url=feed_url,
+                keywords=keywords,
+                check_interval_hours=interval,
+                created_by=user_id,
+                display_name=feed_title or feed_name,
+            )
+            _save_and_schedule(feed_config)
+            added_feeds.append(f"`{feed_name}` ({feed_url})")
+
+        lines = [
+            f":satellite_antenna: Found {len(discovered_feeds)} RSS feed(s) on {url}:",
+        ]
+        for f in added_feeds:
+            lines.append(f"  • {f}")
+        if keywords:
+            lines.append(f"Keywords: {', '.join(keywords)}")
+        lines.append(f"Interval: every {interval}h")
+        lines.append("_RSS feeds preferred over web page monitoring to avoid duplicates._")
+        lines.append("First check will run shortly.")
+        say(text="\n".join(lines), thread_ts=thread_ts)
+        return
+
+    # No RSS feeds found (or URL is already an RSS feed) — add as-is
     name = generate_monitor_name(url_type, url)
     existing = run_async(load_monitor(name))
     if existing:
@@ -192,39 +230,6 @@ def _handle_add_url(url: str, rest: str, user_id: str, say, thread_ts):
     ]
     if keywords:
         lines.append(f"Keywords: {', '.join(keywords)}")
-
-    # If the URL is a web page and we found RSS feeds, add them too
-    added_feeds: list[str] = []
-    if url_type == "web_page" and discovered_feeds:
-        for feed in discovered_feeds:
-            feed_url = feed["url"]
-            feed_title = feed.get("title", "")
-            feed_name = generate_monitor_name("rss", feed_url)
-
-            # Skip if already exists
-            if run_async(load_monitor(feed_name)):
-                continue
-
-            feed_config = MonitorConfig(
-                name=feed_name,
-                type="rss",
-                url=feed_url,
-                keywords=keywords,
-                check_interval_hours=interval,
-                created_by=user_id,
-                display_name=feed_title or feed_name,
-            )
-            _save_and_schedule(feed_config)
-            added_feeds.append(f"`{feed_name}` ({feed_url})")
-
-        if added_feeds:
-            lines.append("")
-            lines.append(
-                f":link: Also discovered and added {len(added_feeds)} RSS feed(s):"
-            )
-            for f in added_feeds:
-                lines.append(f"  • {f}")
-
     lines.append("First check will run shortly.")
     say(text="\n".join(lines), thread_ts=thread_ts)
 
