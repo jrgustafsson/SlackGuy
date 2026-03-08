@@ -10,9 +10,9 @@ from src.monitors.config import MonitorConfig
 
 logger = logging.getLogger(__name__)
 
-# Stagger startup: spread first runs across this window (seconds)
-_STAGGER_MIN = 60
-_STAGGER_MAX = 600
+# Stagger startup: spread first runs across this window
+_STAGGER_WINDOW = 30 * 60  # 30 minutes in seconds
+_STAGGER_MIN = 60  # minimum delay before first check
 
 
 def schedule_monitor_checks(
@@ -24,11 +24,9 @@ def schedule_monitor_checks(
     if not active:
         return
 
-    # Distribute first runs evenly across the stagger window
-    count = len(active)
-    spacing = max((_STAGGER_MAX - _STAGGER_MIN) // count, 1)
-    for i, config in enumerate(active):
-        delay = _STAGGER_MIN + i * spacing + random.randint(0, max(spacing // 2, 1))
+    # Randomly distribute first runs across a 30-minute window
+    for config in active:
+        delay = _STAGGER_MIN + random.randint(0, _STAGGER_WINDOW)
         _add_monitor_job(scheduler, config, delay_seconds=delay)
 
 
