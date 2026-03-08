@@ -30,7 +30,9 @@ logger = logging.getLogger(__name__)
 _MAX_CONTENT_FOR_LLM = 2000
 _INTER_ITEM_DELAY = 2.0  # seconds between LLM calls
 _MAX_POST_AGE_DAYS = 60  # don't post items older than this to the news channel
+_DEFAULT_POST_THRESHOLD = 0.7
 _cached_monitor_context: str | None = None
+_cached_post_threshold: float | None = None
 
 _SOURCE_MAP: dict[str, BaseSource] = {
     "rss": RssSource(),
@@ -72,12 +74,34 @@ class MonitorCheckResult:
     items: list[CheckResult] = field(default_factory=list)
 
 
+async def _get_post_threshold() -> float:
+    """Load the posting threshold: BotConfig > default 0.7."""
+    global _cached_post_threshold
+    if _cached_post_threshold is not None:
+        return _cached_post_threshold
+
+    from src.db.models import BotConfig
+
+    try:
+        async with async_session() as session:
+            row = await session.get(BotConfig, "monitor_post_threshold")
+            if row and row.value:
+                _cached_post_threshold = float(row.value)
+                return _cached_post_threshold
+    except Exception:
+        logger.debug("Could not load monitor_post_threshold from DB")
+
+    _cached_post_threshold = _DEFAULT_POST_THRESHOLD
+    return _cached_post_threshold
+
+
 async def run_monitor_check(
     config: MonitorConfig, slack_client=None,
 ) -> MonitorCheckResult:
     """Run a full check cycle for a monitor."""
-    global _cached_monitor_context
+    global _cached_monitor_context, _cached_post_threshold
     _cached_monitor_context = None  # Refresh context each check cycle
+    _cached_post_threshold = None  # Refresh threshold each check cycle
 
     result = MonitorCheckResult()
 
@@ -108,7 +132,11 @@ async def run_monitor_check(
         logger.info("Monitor %s: all %d items already seen", config.name, len(items))
         return result
 
-    logger.info("Monitor %s: %d new items to process", config.name, len(new_items))
+    post_threshold = await _get_post_threshold()
+    logger.info(
+        "Monitor %s: %d new items to process (post threshold=%.2f)",
+        config.name, len(new_items), post_threshold,
+    )
 
     for item in new_items:
         try:
@@ -129,7 +157,7 @@ async def run_monitor_check(
 
             # Determine action
             action = "skip"
-            if relevance >= 0.6 and is_interesting:
+            if relevance >= post_threshold and is_interesting:
                 action = "ingest-only (old)" if too_old else "post+ingest"
             elif relevance >= 0.3:
                 action = "ingest-only"
@@ -165,8 +193,8 @@ async def run_monitor_check(
                 )
                 learning_id = learning.id
 
-            # Score >= 0.6 and interesting: post to news channel (skip old items)
-            if relevance >= 0.6 and is_interesting and slack_client and not too_old:
+            # Score >= threshold and interesting: post to news channel (skip old items)
+            if relevance >= post_threshold and is_interesting and slack_client and not too_old:
                 was_posted = await _post_to_channel(
                     slack_client, config, item, summary, category,
                     learning_id=learning_id, score=relevance,
@@ -303,7 +331,7 @@ async def _score_relevance(item: FetchedItem, keywords: list[str]) -> dict:
     system_prompt = _build_relevance_system(team_context)
 
     fallback = {
-        "relevance_score": 0.4,
+        "relevance_score": 0.2,
         "category": "other",
         "summary": item.title,
         "is_interesting": False,

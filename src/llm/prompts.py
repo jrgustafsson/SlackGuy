@@ -86,20 +86,64 @@ GOAL_SUMMARY_PROMPT = """Sprint progress data:
 Write a brief (2-3 sentence) summary of overall sprint health.
 Which goals are on track? Which need attention?"""
 
-MONITOR_RELEVANCE_SYSTEM = """You evaluate news items for a team monitoring competitors and industry trends.
+MONITOR_RELEVANCE_SYSTEM = """You are an EXTREMELY strict relevance filter for a competitive intelligence feed.
+Your job is to find the 5-10% of items that truly matter and reject the rest. Default to LOW scores.
 {team_context}
 Return a SINGLE LINE of compact JSON with these exact keys:
-{{"relevance_score":0.5,"category":"industry_news","summary":"Brief summary here.","is_interesting":false}}
+{{"relevance_score":0.3,"category":"industry_news","summary":"Brief summary here.","is_interesting":false}}
 
-Fields:
-- relevance_score: float 0.0-1.0. Use the FULL range:
-  0.8-1.0 = directly mentions a monitored competitor/keyword with significant news (acquisition, major launch, partnership)
-  0.6-0.8 = clearly relevant industry news matching the monitor's focus area
-  0.3-0.6 = tangentially related or minor mention
-  0.0-0.3 = unrelated, noise, or generic content
+CALIBRATION — expected score distribution per 100 items:
+  ~60 items should score 0.0-0.3 (noise, irrelevant)
+  ~20 items should score 0.3-0.5 (background awareness)
+  ~12 items should score 0.5-0.7 (notable but not urgent)
+  ~6 items should score 0.7-0.85 (significant, worth sharing)
+  ~2 items should score 0.85-1.0 (critical, requires team action)
+If you're scoring most items above 0.7, you are TOO GENEROUS. Recalibrate.
+
+Score tiers — be STRICT:
+- relevance_score: float 0.0-1.0.
+  0.9-1.0 = EXCEPTIONALLY RARE (1-2 per month). Existential competitive threat or game-changing opportunity.
+            ONLY: competitor enters our exact niche with a directly competing product for the first time,
+            major acquisition that reshapes our competitive landscape, we lose a key customer to a competitor,
+            regulatory change that directly threatens or enables our business model.
+            These should make someone stop what they're doing and call a meeting.
+  0.7-0.9 = RARE (a few per week). Genuinely significant, NOVEL competitive intelligence with concrete impact.
+            ONLY: competitor announces genuinely new capability we lack, competitor wins a major contract
+            in our territory, significant pricing change by a competitor, competitor product failure/recall,
+            a NEW market entrant in our space, major funding round changing competitive dynamics.
+            NOT routine activity — ask: "Is this the FIRST TIME this has happened, or just another instance?"
+  0.5-0.7 = OCCASIONAL. Relevant industry development with indirect implications.
+            New technology standard, regulatory proposal, meaningful market data with numbers,
+            a genuinely novel technology approach in our domain.
+            NOT: generic trend articles, market reports, thought-leadership, opinion pieces.
+  0.3-0.5 = COMMON. Tangential or routine mention. Background awareness only.
+  0.0-0.3 = DEFAULT. Unrelated, generic, or noise.
+
+  HARD CAPS — these categories CANNOT exceed the listed score regardless of content:
+  - Routine OEM partnerships/integrations (OEM X adds machine control from vendor Y): max 0.5.
+    These happen constantly in construction/machine control. They are business-as-usual, not news.
+    Only score higher if it involves a BRAND NEW market entrant or breaks an exclusive partnership.
+  - Competitor distribution/dealer network changes (new outlets, resellers): max 0.4.
+  - Product updates, upgrades, or new models of EXISTING product lines: max 0.5.
+    Only score higher if the product represents a genuinely new category or capability.
+  - Personnel changes (hires, promotions, departures): max 0.4 unless CEO/CTO of direct competitor.
+  - Conference attendance, trade shows, speaking, sponsorships: max 0.3.
+  - Awards, rankings, "best of" lists, innovation challenges: max 0.3.
+  - Generic industry trend articles ("The Future of X", "Top 10 trends"): max 0.4.
+  - Market reports/forecasts that merely list companies without specific news: max 0.4.
+  - Historical or educational content: max 0.2.
+  - Press releases with no concrete product/business news: max 0.4.
+  - Stock/earnings analysis or financial commentary: max 0.5.
+  - Satellite/GNSS infrastructure updates (launches, system status): max 0.4.
+  - Case studies, customer testimonials, "Company X uses Product Y": max 0.4.
+  - Articles rehashing previously announced partnerships or products: max 0.3.
+  - When uncertain, score LOWER not higher. Your default instinct should be 0.3.
+
 - category: exactly one of: hiring, product_launch, partnership, acquisition, funding, competitor_move, industry_news, regulatory, other
 - summary: one sentence describing what's noteworthy (max 120 chars)
-- is_interesting: true ONLY for score >= 0.6 items that warrant team notification
+- is_interesting: true ONLY when score >= 0.7 AND the news is novel AND the team should discuss or act.
+  Ask yourself: "If I showed this to the team, would they say 'we already know competitors do this' or
+  would they say 'this changes something for us'?" Only the latter is interesting.
 
 Output ONLY the JSON object on a single line. No markdown, no explanation, no code fences."""
 

@@ -16,37 +16,45 @@ from src.monitors.config import (
 
 logger = logging.getLogger(__name__)
 
+# Accept "monitor", "monitors", "monitoring" as prefix
+_M = r"monit(?:or|ors|oring)"
+
 # Parse: monitor add search <keywords> [every Nh]
 _ADD_SEARCH_RE = re.compile(
-    r"^monitor\s+add\s+search\s+(.+)$",
+    rf"^{_M}\s+add\s+search\s+(.+)$",
     re.IGNORECASE,
 )
 # Parse: monitor add <url> [keywords] [every Nh]
 # Also accepts legacy explicit type: monitor add rss/page <url> ...
 _ADD_URL_RE = re.compile(
-    r"^monitor\s+add\s+(?:rss|page\s+)?<?(\S+?)>?"
+    rf"^{_M}\s+add\s+(?:rss|page\s+)?<?(\S+?)>?"
     r"(?:\s+(.+))?$",
     re.IGNORECASE,
 )
 # Parse: monitor <action> <name>
 _ACTION_RE = re.compile(
-    r"^monitor\s+(remove|delete|pause|resume|check)\s+(\S+)\s*$",
+    rf"^{_M}\s+(remove|delete|pause|resume|check)\s+(\S+)\s*$",
     re.IGNORECASE,
 )
 # Parse: monitor channel #channel or monitor channel <#C123|channel>
 _CHANNEL_RE = re.compile(
-    r"^monitor\s+channel\s+(?:<#(\w+)\|[^>]*>|#?(\S+))\s*$",
+    rf"^{_M}\s+channel\s+(?:<#(\w+)\|[^>]*>|#?(\S+))\s*$",
     re.IGNORECASE,
 )
 # Parse: monitor interval <name> <hours>
 _INTERVAL_RE = re.compile(
-    r"^monitor\s+interval\s+(\S+)\s+(\d+)\s*$",
+    rf"^{_M}\s+interval\s+(\S+)\s+(\d+)\s*$",
     re.IGNORECASE,
 )
 # Parse: monitor context [text...]
 _CONTEXT_RE = re.compile(
-    r"^monitor\s+context(?:\s+(.+))?$",
+    rf"^{_M}\s+context(?:\s+(.+))?$",
     re.IGNORECASE | re.DOTALL,
+)
+# Parse: monitor threshold [0.0-1.0]
+_THRESHOLD_RE = re.compile(
+    rf"^{_M}\s+threshold(?:\s+([\d.]+))?\s*$",
+    re.IGNORECASE,
 )
 # Parse optional "every Nh" from the tail of add commands
 _EVERY_RE = re.compile(r"\s+every\s+(\d+)\s*h\s*$", re.IGNORECASE)
@@ -56,8 +64,8 @@ def handle_monitor(text: str, user_id: str, channel_id: str, say, thread_ts=None
     """Dispatch monitor subcommands."""
     cleaned = text.strip()
 
-    if re.match(r"^monitors?\s*$", cleaned, re.IGNORECASE) or re.match(
-        r"^monitor\s+(list|status)\s*$", cleaned, re.IGNORECASE
+    if re.match(rf"^{_M}\s*$", cleaned, re.IGNORECASE) or re.match(
+        rf"^{_M}\s+(list|status)\s*$", cleaned, re.IGNORECASE
     ):
         _handle_list(say, thread_ts)
         return
@@ -91,7 +99,7 @@ def handle_monitor(text: str, user_id: str, channel_id: str, say, thread_ts=None
         return
 
     # "monitor check" (no name) — check all
-    if re.match(r"^monitor\s+check\s*$", cleaned, re.IGNORECASE):
+    if re.match(rf"^{_M}\s+check\s*$", cleaned, re.IGNORECASE):
         _handle_check_all(say, thread_ts)
         return
 
@@ -114,6 +122,12 @@ def handle_monitor(text: str, user_id: str, channel_id: str, say, thread_ts=None
         _handle_interval(name, hours, say, thread_ts)
         return
 
+    threshold_match = _THRESHOLD_RE.match(cleaned)
+    if threshold_match:
+        value_str = (threshold_match.group(1) or "").strip()
+        _handle_threshold(value_str, say, thread_ts)
+        return
+
     say(
         text=(
             "Usage:\n"
@@ -125,6 +139,7 @@ def handle_monitor(text: str, user_id: str, channel_id: str, say, thread_ts=None
             "• `monitor remove <name>`\n"
             "• `monitor channel #channel`\n"
             "• `monitor interval <name> <hours>`\n"
+            "• `monitor threshold [0.0-1.0]` — set posting threshold (default 0.7)\n"
             "• `monitor context <description>` — set team/industry context for scoring"
         ),
         thread_ts=thread_ts,
@@ -375,8 +390,18 @@ def _format_check_result(name, result) -> str:
 
     # Legend
     lines.append("")
+    from src.monitors.pipeline import _DEFAULT_POST_THRESHOLD
+
+    async def _load_threshold():
+        from src.db.database import async_session as _as
+        from src.db.models import BotConfig
+        async with _as() as session:
+            row = await session.get(BotConfig, "monitor_post_threshold")
+            return float(row.value) if row and row.value else _DEFAULT_POST_THRESHOLD
+
+    threshold = run_async(_load_threshold())
     lines.append(
-        "_:mega: posted (≥0.6) · :brain: ingested (≥0.3) · "
+        f"_:mega: posted (≥{threshold:.1f}) · :brain: ingested (≥0.3) · "
         ":fast_forward: skipped (<0.3) · :calendar: not posted (>60 days old)_"
     )
     return "\n".join(lines)
@@ -517,3 +542,59 @@ def _handle_interval(name, hours, say, thread_ts):
             pass
 
     say(text=f":gear: Monitor `{name}` interval set to every {hours}h.", thread_ts=thread_ts)
+
+
+def _handle_threshold(value_str, say, thread_ts):
+    from src.db.database import async_session
+    from src.db.models import BotConfig
+
+    key = "monitor_post_threshold"
+
+    if not value_str:
+        # Show current threshold
+        async def _load():
+            async with async_session() as session:
+                row = await session.get(BotConfig, key)
+                return float(row.value) if row and row.value else None
+
+        current = run_async(_load())
+        if current is not None:
+            say(
+                text=f":bar_chart: Current posting threshold: *{current:.2f}*\n"
+                     f"Items scoring >= {current:.2f} with `is_interesting=true` are posted to the news channel.",
+                thread_ts=thread_ts,
+            )
+        else:
+            say(
+                text=":bar_chart: Current posting threshold: *0.70* (default)\n"
+                     "Use `monitor threshold 0.8` to change it.",
+                thread_ts=thread_ts,
+            )
+        return
+
+    try:
+        value = float(value_str)
+    except ValueError:
+        say(text=f"Invalid threshold value: `{value_str}`. Must be a number between 0.0 and 1.0.",
+            thread_ts=thread_ts)
+        return
+
+    if not 0.0 <= value <= 1.0:
+        say(text=f"Threshold must be between 0.0 and 1.0 (got {value}).", thread_ts=thread_ts)
+        return
+
+    async def _save():
+        async with async_session() as session:
+            existing = await session.get(BotConfig, key)
+            if existing:
+                existing.value = str(value)
+            else:
+                session.add(BotConfig(key=key, value=str(value)))
+            await session.commit()
+
+    run_async(_save())
+    say(
+        text=f":bar_chart: Posting threshold set to *{value:.2f}*.\n"
+             f"Items scoring >= {value:.2f} with `is_interesting=true` will be posted to the news channel.",
+        thread_ts=thread_ts,
+    )

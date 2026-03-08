@@ -160,8 +160,8 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
     },
     "MONITOR": {
         "patterns": [
-            r"^monitor\s+(add|remove|delete|list|check|pause|resume|channel|status|interval|context)\b",
-            r"^monitors?\s*$",
+            r"^monit(?:or|ors|oring)\s+(add|remove|delete|list|check|pause|resume|channel|status|interval|context|threshold)\b",
+            r"^monit(?:or|ors|oring)\s*$",
         ],
         "description": "Manage web monitors (add/remove URLs, news searches, web pages)",
         "examples": [
@@ -275,7 +275,7 @@ _COMMAND_KEYWORD_RE = re.compile(
     r"|(learn|save|ingest|read)\s+(from\s+)?https?://"
     r"|export"
     r"|create\s+(task|bug|issue|user\s*story|feature)"
-    r"|monitors?\b"
+    r"|monit(?:or|ors|oring)\b"
     r"|(?:prep(?:are)?|meeting\s+prep)\s+(?:for\s+)?(?:the\s+)?(?:meeting|call)?"
     r")\b",
     re.IGNORECASE,

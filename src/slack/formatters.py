@@ -294,6 +294,7 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                     f"• `{mention} monitor list` / `{mention} monitor check`\n"
                     f"• `{mention} monitor pause/resume/remove <name>`\n"
                     f"• `{mention} monitor channel #news` — set where interesting items are posted\n"
+                    f"• `{mention} monitor threshold 0.8` — set posting score cutoff (default 0.7)\n"
                     f"• `{mention} monitor context <description>` — set team/industry context for scoring\n"
                 ),
             },
