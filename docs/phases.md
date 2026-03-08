@@ -104,3 +104,17 @@
 - [x] Clickable links to PRs, work items, and builds in bot responses
 - [x] Git repository documentation sync (selective repos, file pattern filtering, content hash change detection)
 - [x] URL learning (`learn from <url>`) with auto-detection for web pages, SharePoint documents, and Azure DevOps wiki/repo files
+
+## Phase 10: Web Monitoring (Competitive Intelligence)
+- [x] Source plugins: RSS/Atom feeds (feedparser), Google News RSS search, web page change detection
+- [x] Auto-detection of URL type (RSS vs web page) with RSS feed discovery from HTML `<link>` tags
+- [x] LLM relevance scoring (Gemini Flash): score, category, summary, is_interesting
+- [x] Three-tier processing: ≥0.6 post+ingest, 0.3–0.6 ingest-only, <0.3 skip
+- [x] Monitor config persistence in BotConfig table (no JSON config file)
+- [x] MonitorItem table for deduplication (content hash + external ID)
+- [x] APScheduler integration for periodic checks with runtime add/remove
+- [x] Full Slack command suite: add, remove, list, check, pause, resume, channel, interval
+- [x] Per-item scoring visibility in `monitor check` output (emoji legend, scores, categories)
+- [x] News channel posting with Block Kit formatting (category emoji, title, summary, source)
+- [x] robots.txt respect for non-search sources
+- [x] Source traceability: web_monitor source type through ingestion → retrieval → citation

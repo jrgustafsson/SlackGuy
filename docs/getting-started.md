@@ -769,6 +769,8 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `AZURE_DEVOPS_CLIENT_SECRET` | No | - | Azure AD client secret (service principal auth) |
 | `AZURE_DEVOPS_SYNC_WIKIS` | No | `false` | Sync DevOps wiki pages into knowledge graph |
 | `AZURE_DEVOPS_WIKI_SYNC_INTERVAL_HOURS` | No | `6` | Hours between wiki sync runs |
+| `MONITOR_NEWS_CHANNEL` | No | *(disabled)* | Slack channel for monitor news posts (or set at runtime via `monitor channel #channel`) |
+| `MONITOR_DEFAULT_INTERVAL_HOURS` | No | `3` | Default check interval for new monitors |
 
 All internal service wiring (database URIs, hostnames) is hardcoded in `docker-compose.yml` — you never need to set them. The port variables above only control which **host** ports are mapped.
 

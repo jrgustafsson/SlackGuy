@@ -65,9 +65,27 @@ Graphiti automatically manages:
 | last_synced | TIMESTAMPTZ | When last synced into knowledge base |
 | learning_id | UUID | Reference to the learning created from this document |
 
+### monitor_items
+| Column | Type | Description |
+|---|---|---|
+| id | UUID PK | Primary key |
+| monitor_name | VARCHAR(100) | References monitor config name |
+| external_id | VARCHAR(500) | URL hash or RSS GUID |
+| content_hash | VARCHAR(64) | SHA-256 for change detection |
+| title | VARCHAR(500) | Item title |
+| url | VARCHAR(1000) | Item URL |
+| relevance_score | FLOAT | LLM relevance score (0.0–1.0) |
+| was_posted | BOOLEAN | Whether item was posted to news channel |
+| learning_id | UUID | Reference to Learning record (if ingested) |
+| first_seen | TIMESTAMPTZ | When first fetched |
+
+Unique constraint on `(monitor_name, external_id)`.
+
+Monitor configurations are stored in the `bot_config` table with key prefix `monitor_feed:` and JSON-serialized values.
+
 ### bot_config
 | Column | Type | Description |
 |---|---|---|
-| key | VARCHAR(100) PK | Config key (e.g. 'listen_channel:C123') |
+| key | VARCHAR(100) PK | Config key (e.g. 'listen_channel:C123', 'monitor_feed:acme-news') |
 | value | TEXT | Config value |
 | updated_at | TIMESTAMPTZ | Last update |

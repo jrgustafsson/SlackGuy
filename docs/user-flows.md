@@ -506,6 +506,86 @@ Only the specified repositories are synced — the bot does not crawl all repos.
 
 Project aliases work in `AZURE_DEVOPS_SYNC_REPOS` — e.g. `Oxiom/docs` resolves to `globalConnectivity/docs`.
 
+## Web Monitoring
+
+Monitor competitors, industry news, and web pages for changes. The bot auto-detects URL type (RSS feed vs web page) and discovers RSS feeds from HTML pages.
+
+### Adding monitors
+
+```
+User: @KnowledgeBot monitor add https://example.com/news/
+Bot: :mag: Checking https://example.com/news/ ...
+Bot: :satellite_antenna: Monitor added: `example-com-news`
+     Type: web_page (auto-detected) | Interval: every 3h
+     URL: https://example.com/news/
+
+     :link: Also discovered and added 1 RSS feed(s):
+       • `example-com-feed` (https://example.com/feed/)
+     First check will run shortly.
+
+User: @KnowledgeBot monitor add search energy sector AI every 6h
+Bot: :satellite_antenna: Monitor added: `search-energy-sector-ai`
+     Type: search (Google News) | Interval: every 6h
+     Query: energy sector AI
+     First check will run shortly.
+```
+
+### Listing and managing monitors
+
+```
+User: @KnowledgeBot monitor list
+Bot: Web Monitors (3)
+     example-com-news  | web_page | every 3h | active
+     example-com-feed  | rss      | every 3h | active
+     search-energy-ai  | search   | every 6h | paused
+
+User: @KnowledgeBot monitor pause example-com-news
+Bot: :pause_button: Monitor `example-com-news` paused.
+
+User: @KnowledgeBot monitor resume example-com-news
+Bot: :arrow_forward: Monitor `example-com-news` resumed.
+
+User: @KnowledgeBot monitor remove example-com-news
+Bot: :wastebasket: Monitor `example-com-news` removed.
+```
+
+### Checking monitors manually
+
+Run an immediate check and see per-item scoring details:
+
+```
+User: @KnowledgeBot monitor check example-com-feed
+Bot: :hourglass_flowing_sand: Checking `example-com-feed`...
+Bot: :white_check_mark: `example-com-feed` — fetched 12, new 3, processed 3
+     :mega: `0.85` industry_news | *Acme announces IoT partnership*
+          _Acme Corp partners with SensorCo for industrial IoT solutions_
+     :brain: `0.42` hiring | *Acme opens 5 engineering positions*
+          _Competitor expanding engineering team in Stockholm_
+     :fast_forward: `0.15` other | *Cookie policy update*
+
+     _:mega: posted (≥0.6) · :brain: ingested (≥0.3) · :fast_forward: skipped (<0.3)_
+```
+
+### Setting the news channel
+
+```
+User: @KnowledgeBot monitor channel #competitive-intel
+Bot: :mega: Monitor news channel set to #competitive-intel.
+```
+
+The Slack command takes precedence over the `MONITOR_NEWS_CHANNEL` env var.
+
+### How it works
+
+1. **Fetch** — Each monitor source (RSS, Google News RSS, web page) fetches items periodically
+2. **Deduplicate** — Items are checked against `monitor_items` table by external ID and content hash
+3. **Score** — LLM (Gemini Flash) evaluates relevance with keywords, returns score (0–1), category, and summary
+4. **Ingest** — Items scoring ≥0.3 are ingested as learnings (searchable via regular knowledge base queries)
+5. **Post** — Items scoring ≥0.6 and marked as interesting are posted to the news channel with category emoji
+6. **Record** — All processed items are recorded to prevent reprocessing
+
+Items posted to the news channel include category emoji, title with link, summary, source feed, and date. Ingested items are searchable through regular bot questions with `:satellite_antenna:` source badges.
+
 ## Greetings & Thanks
 
 The bot responds naturally to casual messages without hitting the LLM:

@@ -23,8 +23,9 @@ Slack Bolt App (Socket Mode)
     |       +-- Command  --> CRUD / stats / sources / digest / create work item / reminders
     |
     +-- Document sync (SharePoint, DevOps wikis — periodic via APScheduler)
+    +-- Web monitors (RSS feeds, Google News, web pages — periodic via APScheduler)
     +-- External DB connections (CRM, IoT, etc.)
-    +-- APScheduler (weekly digest, connector sync, wiki sync)
+    +-- APScheduler (weekly digest, connector sync, wiki sync, monitor checks)
     +-- FastAPI Web Dashboard
 ```
 
@@ -97,6 +98,16 @@ Models are configurable via env vars: `INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTH
 - LLM synthesizes into a cohesive summary grouped by project (using display names from aliases)
 - Scheduled via `DIGEST_CHANNEL_ID` + `DIGEST_CRON_DAY` + `DIGEST_CRON_HOUR`
 - Can also be triggered manually with `@bot digest`
+
+### Web Monitoring (src/monitors/)
+- **Sources**: RSS/Atom feeds (`feedparser`), Google News RSS search, web page change detection
+- **Auto-detection**: URLs are fetched and classified as RSS or web page; RSS `<link>` tags are discovered from HTML pages
+- **Pipeline**: fetch → deduplicate (content hash) → LLM relevance scoring (Gemini Flash) → ingest as learning → post to news channel
+- **Scoring tiers**: ≥0.6 + interesting → post + ingest, 0.3–0.6 → ingest only, <0.3 → skip
+- **Categories**: hiring, product_launch, partnership, acquisition, funding, competitor_move, industry_news, regulatory, other
+- **Config storage**: `BotConfig` table with `monitor_feed:` key prefix — managed entirely via Slack commands
+- **Scheduling**: APScheduler interval jobs per monitor, configurable check frequency
+- **robots.txt**: Respected for all non-search sources (cached per domain)
 
 ### Web Dashboard (src/web/)
 - FastAPI + Jinja2 + HTMX

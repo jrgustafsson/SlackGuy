@@ -49,6 +49,7 @@ pytest
 - **Goal / Epic progress** — track sprint progress against Azure DevOps Epics (supports multiple sprint boards/teams per project)
 - **Per-project digests** — send separate briefings per project to different Slack channels via `DIGEST_PROJECT_CHANNELS`
 - **PR review nudges** — daily open PR reminders posted to project channels on weekdays (uses `DIGEST_PROJECT_CHANNELS`)
+- **Web monitoring** — monitor RSS feeds, Google News searches, and web pages for changes; auto-detect RSS feeds from HTML pages; LLM-scored relevance posts interesting items to a news channel and ingests everything into the knowledge base
 - **Private notes** — DM the bot for learnings only you can query
 - **Web dashboard** *(optional)* — browse, search, and manage knowledge from a browser
 
@@ -82,6 +83,14 @@ pytest
 | `@bot pr status Oxiom` | Open PRs filtered to a specific project |
 | `@bot digest` | Weekly progress briefing (merged PRs + learnings + goal progress) |
 | `@bot digest Oxiom` | Briefing for a specific project |
+| `@bot monitor add <url> [keywords]` | Add a web monitor (auto-detects RSS vs web page) |
+| `@bot monitor add search <keywords>` | Monitor Google News for keywords |
+| `@bot monitor list` | Show all monitors with status |
+| `@bot monitor check [name]` | Trigger immediate check (shows scoring details) |
+| `@bot monitor pause/resume <name>` | Pause or resume a monitor |
+| `@bot monitor remove <name>` | Remove a monitor |
+| `@bot monitor channel #channel` | Set the news posting channel |
+| `@bot monitor interval <name> <hours>` | Change check interval |
 | `@bot export` | Exports all learnings as JSON |
 | `@bot help` | Shows the help message |
 | DM the bot | Same as above, but learnings are private |
@@ -96,6 +105,7 @@ pytest
 | Application DB | PostgreSQL |
 | Embeddings | Voyage AI |
 | Document sync | SharePoint (Microsoft Graph API), Azure DevOps wikis |
+| Web monitoring | RSS/Atom feeds, Google News RSS, web page change detection (feedparser) |
 | Web dashboard | FastAPI + HTMX + Jinja2 |
 | Scheduler | APScheduler |
 | Deployment | Docker Compose |
