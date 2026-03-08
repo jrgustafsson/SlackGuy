@@ -16,9 +16,15 @@ from src.monitors.config import (
 
 logger = logging.getLogger(__name__)
 
-# Parse: monitor add rss <url> [keyword1 keyword2] [every Nh]
-_ADD_RE = re.compile(
-    r"^monitor\s+add\s+(rss|search|page)\s+<?(\S+?)>?"
+# Parse: monitor add search <keywords> [every Nh]
+_ADD_SEARCH_RE = re.compile(
+    r"^monitor\s+add\s+search\s+(.+)$",
+    re.IGNORECASE,
+)
+# Parse: monitor add <url> [keywords] [every Nh]
+# Also accepts legacy explicit type: monitor add rss/page <url> ...
+_ADD_URL_RE = re.compile(
+    r"^monitor\s+add\s+(?:rss|page\s+)?<?(\S+?)>?"
     r"(?:\s+(.+))?$",
     re.IGNORECASE,
 )
@@ -51,9 +57,18 @@ def handle_monitor(text: str, user_id: str, channel_id: str, say, thread_ts=None
         _handle_list(say, thread_ts)
         return
 
-    add_match = _ADD_RE.match(cleaned)
-    if add_match:
-        _handle_add(add_match, user_id, say, thread_ts)
+    # Search monitors (must be checked before URL add)
+    search_match = _ADD_SEARCH_RE.match(cleaned)
+    if search_match:
+        _handle_add_search(search_match.group(1).strip(), user_id, say, thread_ts)
+        return
+
+    # URL-based monitors (auto-detect type)
+    url_match = _ADD_URL_RE.match(cleaned)
+    if url_match:
+        url = url_match.group(1)
+        rest = (url_match.group(2) or "").strip()
+        _handle_add_url(url, rest, user_id, say, thread_ts)
         return
 
     action_match = _ACTION_RE.match(cleaned)
@@ -91,9 +106,8 @@ def handle_monitor(text: str, user_id: str, channel_id: str, say, thread_ts=None
     say(
         text=(
             "Usage:\n"
-            "• `monitor add rss <url> [keywords] [every Nh]`\n"
+            "• `monitor add <url> [keywords] [every Nh]` — auto-detects RSS feeds\n"
             "• `monitor add search <keywords> [every Nh]`\n"
-            "• `monitor add page <url> [keywords] [every Nh]`\n"
             "• `monitor list`\n"
             "• `monitor check [name]`\n"
             "• `monitor pause/resume <name>`\n"
@@ -105,34 +119,41 @@ def handle_monitor(text: str, user_id: str, channel_id: str, say, thread_ts=None
     )
 
 
-def _handle_add(match, user_id, say, thread_ts):
-    monitor_type = match.group(1).lower()
-    url_or_query = match.group(2)
-    rest = (match.group(3) or "").strip()
-
-    # Map "page" -> "web_page"
-    if monitor_type == "page":
-        monitor_type = "web_page"
-
-    # Extract "every Nh" from rest
+def _parse_keywords_and_interval(rest: str) -> tuple[list[str], int]:
+    """Extract keywords and optional 'every Nh' interval from trailing text."""
     interval = settings.monitor_default_interval_hours
     every_match = _EVERY_RE.search(rest)
     if every_match:
         interval = int(every_match.group(1))
         rest = _EVERY_RE.sub("", rest).strip()
-
-    # Remaining text is keywords
     keywords = rest.split() if rest else []
+    return keywords, interval
 
-    # For search type, url_or_query is the first keyword; combine with rest
-    if monitor_type == "search":
-        query_parts = [url_or_query] + keywords
-        url_or_query = " ".join(query_parts)
-        keywords = query_parts  # keywords = the search terms
 
-    name = generate_monitor_name(monitor_type, url_or_query)
+def _save_and_schedule(config: MonitorConfig) -> None:
+    """Persist a monitor config and add it to the running scheduler."""
+    run_async(save_monitor(config))
+    try:
+        from src.monitors.scheduler import add_monitor_to_scheduler
+        from src.scheduler.jobs import get_scheduler
+        scheduler = get_scheduler()
+        if scheduler:
+            add_monitor_to_scheduler(scheduler, config)
+    except Exception:
+        logger.debug("Could not add monitor to scheduler (may not be running)")
 
-    # Check for duplicate name
+
+def _handle_add_url(url: str, rest: str, user_id: str, say, thread_ts):
+    """Add a URL monitor with auto-detection of RSS vs web page."""
+    keywords, interval = _parse_keywords_and_interval(rest)
+
+    say(text=f":mag: Checking {url} ...", thread_ts=thread_ts)
+
+    from src.monitors.discovery import detect_url_type
+    url_type, discovered_feeds = run_async(detect_url_type(url))
+
+    # Create the primary monitor
+    name = generate_monitor_name(url_type, url)
     existing = run_async(load_monitor(name))
     if existing:
         say(
@@ -143,32 +164,93 @@ def _handle_add(match, user_id, say, thread_ts):
 
     config = MonitorConfig(
         name=name,
-        type=monitor_type,
-        url=url_or_query,
+        type=url_type,
+        url=url,
         keywords=keywords,
         check_interval_hours=interval,
         created_by=user_id,
         display_name=name,
     )
-    run_async(save_monitor(config))
+    _save_and_schedule(config)
 
-    # Add to running scheduler
-    try:
-        from src.monitors.scheduler import add_monitor_to_scheduler
-        from src.scheduler.jobs import get_scheduler
-        scheduler = get_scheduler()
-        if scheduler:
-            add_monitor_to_scheduler(scheduler, config)
-    except Exception:
-        logger.debug("Could not add monitor to scheduler (may not be running)")
+    lines = [
+        f":satellite_antenna: Monitor added: `{name}`",
+        f"Type: {url_type} (auto-detected) | Interval: every {interval}h",
+        f"URL: {url}",
+    ]
+    if keywords:
+        lines.append(f"Keywords: {', '.join(keywords)}")
 
-    type_label = "search" if monitor_type == "search" else monitor_type
+    # If the URL is a web page and we found RSS feeds, add them too
+    added_feeds: list[str] = []
+    if url_type == "web_page" and discovered_feeds:
+        for feed in discovered_feeds:
+            feed_url = feed["url"]
+            feed_title = feed.get("title", "")
+            feed_name = generate_monitor_name("rss", feed_url)
+
+            # Skip if already exists
+            if run_async(load_monitor(feed_name)):
+                continue
+
+            feed_config = MonitorConfig(
+                name=feed_name,
+                type="rss",
+                url=feed_url,
+                keywords=keywords,
+                check_interval_hours=interval,
+                created_by=user_id,
+                display_name=feed_title or feed_name,
+            )
+            _save_and_schedule(feed_config)
+            added_feeds.append(f"`{feed_name}` ({feed_url})")
+
+        if added_feeds:
+            lines.append("")
+            lines.append(
+                f":link: Also discovered and added {len(added_feeds)} RSS feed(s):"
+            )
+            for f in added_feeds:
+                lines.append(f"  • {f}")
+
+    lines.append("First check will run shortly.")
+    say(text="\n".join(lines), thread_ts=thread_ts)
+
+
+def _handle_add_search(query: str, user_id: str, say, thread_ts):
+    """Add a Google News search monitor."""
+    keywords, interval = _parse_keywords_and_interval(query)
+    # For search, the full query is the URL and the keywords
+    search_query = " ".join(keywords)
+    if not search_query:
+        say(text="Please provide search keywords: `monitor add search <keywords>`", thread_ts=thread_ts)
+        return
+
+    name = generate_monitor_name("search", search_query)
+    existing = run_async(load_monitor(name))
+    if existing:
+        say(
+            text=f"A monitor named `{name}` already exists. Remove it first.",
+            thread_ts=thread_ts,
+        )
+        return
+
+    config = MonitorConfig(
+        name=name,
+        type="search",
+        url=search_query,
+        keywords=keywords,
+        check_interval_hours=interval,
+        created_by=user_id,
+        display_name=name,
+    )
+    _save_and_schedule(config)
+
     say(
         text=(
             f":satellite_antenna: Monitor added: `{name}`\n"
-            f"Type: {type_label} | Interval: every {interval}h\n"
-            f"URL/Query: {url_or_query}\n"
-            f"Keywords: {', '.join(keywords) if keywords else '(none)'}\n"
+            f"Type: search (Google News) | Interval: every {interval}h\n"
+            f"Query: {search_query}\n"
             f"First check will run shortly."
         ),
         thread_ts=thread_ts,

@@ -276,9 +276,8 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                 "text": (
                     "*:satellite_antenna: Web Monitors*\n"
                     "Monitor competitors, news, and web pages for changes:\n"
-                    f"• `{mention} monitor add rss <url> [keywords] [every 6h]`\n"
-                    f"• `{mention} monitor add search <keywords> [every 6h]`\n"
-                    f"• `{mention} monitor add page <url> [keywords]`\n"
+                    f"• `{mention} monitor add <url> [keywords] [every 6h]` — auto-detects RSS feeds\n"
+                    f"• `{mention} monitor add search <keywords> [every 6h]` — Google News search\n"
                     f"• `{mention} monitor list` / `{mention} monitor check`\n"
                     f"• `{mention} monitor pause/resume/remove <name>`\n"
                     f"• `{mention} monitor channel #news` — set where interesting items are posted\n"

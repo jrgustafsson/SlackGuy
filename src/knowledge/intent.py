@@ -150,9 +150,9 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
             r"^monitor\s+(add|remove|delete|list|check|pause|resume|channel|status|interval)\b",
             r"^monitors?\s*$",
         ],
-        "description": "Manage web monitors (add/remove RSS feeds, news searches, web pages)",
+        "description": "Manage web monitors (add/remove URLs, news searches, web pages)",
         "examples": [
-            "monitor add rss https://example.com/feed",
+            "monitor add https://example.com/news/",
             "monitor list",
             "monitor remove acme-news",
         ],
