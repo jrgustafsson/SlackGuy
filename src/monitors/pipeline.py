@@ -188,7 +188,7 @@ async def run_monitor_check(
                     text=learning_text,
                     author_id=f"monitor:{config.name}",
                     author_name=item.source_name or config.display_name or config.name,
-                    source_url=item.url,
+                    source_url=item.url[:2000] if item.url else None,
                     source_type="web_monitor",
                 )
                 learning_id = learning.id

@@ -132,12 +132,24 @@ def validate_and_fix(sql: str, max_rows: int = 100, exclude_tables: list[str] | 
 
 
 def _max_subquery_depth(sql: str) -> int:
+    """Count nesting depth of actual subqueries (SELECT inside parentheses).
+
+    Only '(' immediately followed by SELECT (ignoring whitespace) counts as a
+    subquery level.  Plain function-call parentheses like EXTRACT(...) and
+    COALESCE(...) are ignored so they don't trigger false positives.
+    """
+    upper = sql.upper()
     max_depth = 0
     depth = 0
-    for char in sql:
-        if char == "(":
-            depth += 1
-            max_depth = max(max_depth, depth)
-        elif char == ")":
-            depth -= 1
+    i = 0
+    while i < len(upper):
+        if upper[i] == "(":
+            rest = upper[i + 1:].lstrip()
+            if rest.startswith("SELECT"):
+                depth += 1
+                max_depth = max(max_depth, depth)
+        elif upper[i] == ")":
+            if depth > 0:
+                depth -= 1
+        i += 1
     return max_depth

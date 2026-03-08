@@ -352,7 +352,7 @@ def classify_intent(message: str) -> str:
         return "THANKS"
     if "QUESTION" in result:
         return "QUESTION"
-    if "LEARNING" in result:
+    if "LEARNING" in result or result.startswith("LEAR"):
         return "LEARNING"
 
     # Default: if the LLM returned empty or unrecognized, prefer QUESTION
