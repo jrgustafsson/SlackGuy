@@ -52,9 +52,9 @@ _CONTEXT_RE = re.compile(
     rf"^{_M}\s+context(?:\s+(.+))?$",
     re.IGNORECASE | re.DOTALL,
 )
-# Parse: monitor threshold [0.0-1.0]
+# Parse: monitor threshold [value] OR monitor threshold <name> [value|clear]
 _THRESHOLD_RE = re.compile(
-    rf"^{_M}\s+threshold(?:\s+([\d.]+))?\s*$",
+    rf"^{_M}\s+threshold(?:\s+(.+))?\s*$",
     re.IGNORECASE,
 )
 # Parse optional "every Nh" from the tail of add commands
@@ -140,7 +140,8 @@ def handle_monitor(text: str, user_id: str, channel_id: str, say, thread_ts=None
             "• `monitor remove <name>`\n"
             "• `monitor channel #channel`\n"
             "• `monitor interval <name> <hours>`\n"
-            "• `monitor threshold [0.0-1.0]` — set posting threshold (default 0.7)\n"
+            "• `monitor threshold [value]` — set global posting threshold\n"
+            "• `monitor threshold <name> [value|clear]` — per-monitor threshold\n"
             "• `monitor context <description>` — set team/industry context for scoring"
         ),
         thread_ts=thread_ts,
@@ -391,7 +392,7 @@ def _format_check_result(name, result) -> str:
             line += f"\n     _{item.summary}_"
         lines.append(line)
 
-    # Legend
+    # Legend — resolve threshold used for this monitor
     lines.append("")
     from src.monitors.pipeline import _DEFAULT_POST_THRESHOLD
 
@@ -402,10 +403,15 @@ def _format_check_result(name, result) -> str:
             row = await session.get(BotConfig, "monitor_post_threshold")
             return float(row.value) if row and row.value else _DEFAULT_POST_THRESHOLD
 
-    threshold = run_async(_load_threshold())
+    config = run_async(load_monitor(name))
+    if config and config.post_threshold is not None:
+        threshold = config.post_threshold
+    else:
+        threshold = run_async(_load_threshold())
+    ingest_t = config.ingest_threshold if config and config.ingest_threshold is not None else 0.3
     lines.append(
-        f"_:mega: posted (≥{threshold:.1f}) · :brain: ingested (≥0.3) · "
-        ":fast_forward: skipped (<0.3) · :calendar: not posted (>60 days old)_"
+        f"_:mega: posted (≥{threshold:.2f}) · :brain: ingested (≥{ingest_t:.2f}) · "
+        ":fast_forward: skipped · :calendar: not posted (>60 days old)_"
     )
     return "\n".join(lines)
 
@@ -551,40 +557,119 @@ def _handle_threshold(value_str, say, thread_ts):
     from src.db.database import async_session
     from src.db.models import BotConfig
 
-    key = "monitor_post_threshold"
-
     if not value_str:
-        # Show current threshold
-        async def _load():
-            async with async_session() as session:
-                row = await session.get(BotConfig, key)
-                return float(row.value) if row and row.value else None
+        # Show global + per-monitor thresholds
+        _show_all_thresholds(say, thread_ts)
+        return
 
-        current = run_async(_load())
-        if current is not None:
-            say(
-                text=f":bar_chart: Current posting threshold: *{current:.2f}*\n"
-                     f"Items scoring >= {current:.2f} with `is_interesting=true` are posted to the news channel.",
-                thread_ts=thread_ts,
-            )
-        else:
-            say(
-                text=":bar_chart: Current posting threshold: *0.70* (default)\n"
-                     "Use `monitor threshold 0.8` to change it.",
-                thread_ts=thread_ts,
-            )
+    parts = value_str.strip().split()
+
+    # "monitor threshold 0.5" — set global
+    if len(parts) == 1:
+        try:
+            value = float(parts[0])
+        except ValueError:
+            # Might be a monitor name: "monitor threshold some-feed"
+            _show_monitor_threshold(parts[0], say, thread_ts)
+            return
+        _set_global_threshold(value, say, thread_ts)
+        return
+
+    # "monitor threshold <name> <value|clear>" — per-monitor
+    name = parts[0]
+    action = parts[1].lower()
+
+    if action == "clear":
+        _clear_monitor_threshold(name, say, thread_ts)
+        return
+
+    # "monitor threshold <name> ingest <value>" — per-monitor ingest threshold
+    if action == "ingest" and len(parts) >= 3:
+        try:
+            value = float(parts[2])
+        except ValueError:
+            say(text=f"Invalid threshold: `{parts[2]}`", thread_ts=thread_ts)
+            return
+        _set_monitor_threshold(name, value, "ingest", say, thread_ts)
         return
 
     try:
-        value = float(value_str)
+        value = float(action)
     except ValueError:
-        say(text=f"Invalid threshold value: `{value_str}`. Must be a number between 0.0 and 1.0.",
-            thread_ts=thread_ts)
+        say(
+            text=f"Invalid threshold: `{action}`.\n"
+                 "Usage: `monitor threshold <name> <0.0-1.0>` or `monitor threshold <name> clear`",
+            thread_ts=thread_ts,
+        )
         return
+
+    _set_monitor_threshold(name, value, "post", say, thread_ts)
+
+
+def _show_all_thresholds(say, thread_ts):
+    from src.db.database import async_session
+    from src.db.models import BotConfig
+
+    async def _load():
+        async with async_session() as session:
+            row = await session.get(BotConfig, "monitor_post_threshold")
+            return float(row.value) if row and row.value else None
+
+    global_val = run_async(_load())
+    monitors = run_async(load_all_monitors())
+
+    lines = [
+        f":bar_chart: *Global posting threshold:* {global_val:.2f if global_val else '0.70 (default)'}",
+        f"*Global ingest threshold:* 0.30 (default)",
+    ]
+
+    custom = [m for m in monitors if m.post_threshold is not None or m.ingest_threshold is not None]
+    if custom:
+        lines.append("\n*Per-monitor overrides:*")
+        for m in custom:
+            parts = [f"`{m.name}`"]
+            if m.post_threshold is not None:
+                parts.append(f"post={m.post_threshold:.2f}")
+            if m.ingest_threshold is not None:
+                parts.append(f"ingest={m.ingest_threshold:.2f}")
+            lines.append(f"  • {' '.join(parts)}")
+
+    lines.append(
+        "\nUsage:\n"
+        "• `monitor threshold 0.5` — set global posting threshold\n"
+        "• `monitor threshold <name> 0.5` — set per-monitor posting threshold\n"
+        "• `monitor threshold <name> ingest 0.2` — set per-monitor ingest threshold\n"
+        "• `monitor threshold <name> clear` — remove per-monitor override"
+    )
+    say(text="\n".join(lines), thread_ts=thread_ts)
+
+
+def _show_monitor_threshold(name, say, thread_ts):
+    config = run_async(load_monitor(name))
+    if not config:
+        say(text=f"Monitor `{name}` not found.", thread_ts=thread_ts)
+        return
+    lines = [f":bar_chart: *`{name}`* thresholds:"]
+    if config.post_threshold is not None:
+        lines.append(f"  Post: *{config.post_threshold:.2f}* (custom)")
+    else:
+        lines.append("  Post: using global default")
+    if config.ingest_threshold is not None:
+        lines.append(f"  Ingest: *{config.ingest_threshold:.2f}* (custom)")
+    else:
+        lines.append("  Ingest: using global default (0.30)")
+    say(text="\n".join(lines), thread_ts=thread_ts)
+
+
+def _set_global_threshold(value, say, thread_ts):
+    from src.db.database import async_session
+    from src.db.models import BotConfig
 
     if not 0.0 <= value <= 1.0:
         say(text=f"Threshold must be between 0.0 and 1.0 (got {value}).", thread_ts=thread_ts)
         return
+
+    key = "monitor_post_threshold"
 
     async def _save():
         async with async_session() as session:
@@ -597,7 +682,43 @@ def _handle_threshold(value_str, say, thread_ts):
 
     run_async(_save())
     say(
-        text=f":bar_chart: Posting threshold set to *{value:.2f}*.\n"
-             f"Items scoring >= {value:.2f} with `is_interesting=true` will be posted to the news channel.",
+        text=f":bar_chart: Global posting threshold set to *{value:.2f}*.",
+        thread_ts=thread_ts,
+    )
+
+
+def _set_monitor_threshold(name, value, threshold_type, say, thread_ts):
+    if not 0.0 <= value <= 1.0:
+        say(text=f"Threshold must be between 0.0 and 1.0 (got {value}).", thread_ts=thread_ts)
+        return
+
+    config = run_async(load_monitor(name))
+    if not config:
+        say(text=f"Monitor `{name}` not found.", thread_ts=thread_ts)
+        return
+
+    if threshold_type == "ingest":
+        config.ingest_threshold = value
+    else:
+        config.post_threshold = value
+    run_async(save_monitor(config))
+
+    label = "posting" if threshold_type == "post" else "ingest"
+    say(
+        text=f":bar_chart: Monitor `{name}` {label} threshold set to *{value:.2f}*.",
+        thread_ts=thread_ts,
+    )
+
+
+def _clear_monitor_threshold(name, say, thread_ts):
+    config = run_async(load_monitor(name))
+    if not config:
+        say(text=f"Monitor `{name}` not found.", thread_ts=thread_ts)
+        return
+    config.post_threshold = None
+    config.ingest_threshold = None
+    run_async(save_monitor(config))
+    say(
+        text=f":bar_chart: Monitor `{name}` thresholds cleared — using global defaults.",
         thread_ts=thread_ts,
     )

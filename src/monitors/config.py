@@ -24,6 +24,8 @@ class MonitorConfig:
     is_paused: bool = False
     created_by: str = ""
     display_name: str = ""
+    post_threshold: float | None = None    # per-monitor override (None = use global)
+    ingest_threshold: float | None = None  # per-monitor override (None = use global 0.3)
 
 
 def _slugify(text: str) -> str:

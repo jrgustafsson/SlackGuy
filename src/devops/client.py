@@ -28,6 +28,10 @@ class DevOpsClient:
         self._client: httpx.AsyncClient | None = None
 
     async def authenticate(self) -> None:
+        if self._client:
+            await self._client.aclose()
+            self._client = None
+
         headers: dict[str, str] = {}
 
         if self.config.auth_method == "pat":
@@ -55,11 +59,24 @@ class DevOpsClient:
             raise RuntimeError("Not authenticated. Call authenticate() first.")
         return self._client
 
+    @staticmethod
+    def _check_auth_redirect(resp: httpx.Response) -> None:
+        """Detect 3xx redirects to Azure sign-in pages (expired/invalid token)."""
+        if 300 <= resp.status_code < 400:
+            location = resp.headers.get("location", "")
+            raise httpx.HTTPStatusError(
+                f"Azure DevOps auth redirect ({resp.status_code}): "
+                f"token may be expired or lack access. Redirect: {location[:200]}",
+                request=resp.request,
+                response=resp,
+            )
+
     async def _get(self, url: str, params: dict | None = None) -> dict:
         client = self._get_client()
         params = params or {}
         params["api-version"] = API_VERSION
         resp = await client.get(url, params=params)
+        self._check_auth_redirect(resp)
         resp.raise_for_status()
         return resp.json()
 
@@ -368,6 +385,7 @@ class DevOpsClient:
             params={"path": path, "api-version": API_VERSION},
             headers={"Accept": "text/plain"},
         )
+        self._check_auth_redirect(resp)
         resp.raise_for_status()
         return resp.text
 
@@ -419,6 +437,7 @@ class DevOpsClient:
             url,
             params={"path": path, "includeContent": "true", "api-version": API_VERSION},
         )
+        self._check_auth_redirect(resp)
         resp.raise_for_status()
         data = resp.json()
         return data.get("content", "")

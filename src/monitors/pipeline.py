@@ -132,15 +132,18 @@ async def run_monitor_check(
         logger.info("Monitor %s: all %d items already seen", config.name, len(items))
         return result
 
-    post_threshold = await _get_post_threshold()
+    global_post_threshold = await _get_post_threshold()
+    post_threshold = config.post_threshold if config.post_threshold is not None else global_post_threshold
+    ingest_threshold = config.ingest_threshold if config.ingest_threshold is not None else 0.3
     if len(new_items) > 10:
         logger.warning(
             "Monitor %s: %d new items to score — high LLM cost expected",
             config.name, len(new_items),
         )
     logger.info(
-        "Monitor %s: %d new items to process (post threshold=%.2f)",
-        config.name, len(new_items), post_threshold,
+        "Monitor %s: %d new items to process (post=%.2f, ingest=%.2f%s)",
+        config.name, len(new_items), post_threshold, ingest_threshold,
+        " [custom]" if config.post_threshold is not None or config.ingest_threshold is not None else "",
     )
 
     for item in new_items:
@@ -164,7 +167,7 @@ async def run_monitor_check(
             action = "skip"
             if relevance >= post_threshold and is_interesting:
                 action = "ingest-only (old)" if too_old else "post+ingest"
-            elif relevance >= 0.3:
+            elif relevance >= ingest_threshold:
                 action = "ingest-only"
             graphiti_est = 0
             if action.startswith(("post+ingest", "ingest")):
@@ -187,8 +190,8 @@ async def run_monitor_check(
                 summary=summary[:120] if summary else "",
             ))
 
-            # Score >= 0.3: ingest as learning (skip if URL already in knowledge base)
-            if relevance >= 0.3:
+            # Score >= ingest threshold: ingest as learning (skip if URL already in KB)
+            if relevance >= ingest_threshold:
                 existing_id = await _find_existing_learning(item.url)
                 if existing_id:
                     logger.info(
@@ -213,7 +216,7 @@ async def run_monitor_check(
                     )
                     learning_id = learning.id
 
-            # Score >= threshold and interesting: post to news channel (skip old items)
+            # Score >= post threshold and interesting: post to news channel (skip old)
             if relevance >= post_threshold and is_interesting and slack_client and not too_old:
                 was_posted = await _post_to_channel(
                     slack_client, config, item, summary, category,

@@ -569,6 +569,13 @@ def monitor_list_blocks(monitors) -> list[dict]:
         )
         if m.keywords:
             text += f" | Keywords: {', '.join(m.keywords[:5])}"
+        thresholds = []
+        if getattr(m, "post_threshold", None) is not None:
+            thresholds.append(f"post={m.post_threshold:.2f}")
+        if getattr(m, "ingest_threshold", None) is not None:
+            thresholds.append(f"ingest={m.ingest_threshold:.2f}")
+        if thresholds:
+            text += f"\nThresholds: {', '.join(thresholds)}"
         blocks.append({
             "type": "section",
             "text": {"type": "mrkdwn", "text": text},

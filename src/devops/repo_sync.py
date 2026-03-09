@@ -45,6 +45,7 @@ async def sync_repos(config: DevOpsConfig, client: DevOpsClient) -> int:
     skipped = 0
     error_count = 0
     consecutive_rate_limits = 0
+    _reauth_attempted = False
 
     for repo_spec in config.sync_repos:
         # Parse "project/repoName"
@@ -113,9 +114,24 @@ async def sync_repos(config: DevOpsConfig, client: DevOpsClient) -> int:
                 error_count += 1
                 err_str = str(e)
                 is_transient = _is_transient(e)
-                is_auth_error = "401" in err_str or "403" in err_str
+                is_auth_error = (
+                    "401" in err_str or "403" in err_str
+                    or "auth redirect" in err_str.lower()
+                    or ("302" in err_str and "_signin" in err_str)
+                )
 
                 if is_auth_error:
+                    if not _reauth_attempted:
+                        _reauth_attempted = True
+                        logger.warning(
+                            "Auth error on repo file '%s' — re-authenticating: %s",
+                            item.get("path"), err_str[:200],
+                        )
+                        try:
+                            await client.authenticate()
+                            continue  # retry this file with fresh token
+                        except Exception as reauth_err:
+                            logger.error("Re-authentication failed: %s", reauth_err)
                     logger.error(
                         "Auth error syncing repo file '%s' — aborting: %s",
                         item.get("path"), err_str[:200],
