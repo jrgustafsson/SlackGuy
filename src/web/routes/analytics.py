@@ -4,7 +4,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from pathlib import Path
-from sqlalchemy import func, select
+from sqlalchemy import cast, Date, func, select
 
 from src.db.database import async_session
 from src.db.models import Learning, QueryLog, TokenUsage
@@ -21,6 +21,7 @@ async def analytics_page(request: Request):
     recent_queries = await _get_recent_queries(limit=20)
     top_contributors = await _get_top_contributors(limit=10)
     token_stats = await _get_token_stats()
+    token_timeline = await _get_token_timeline()
 
     return templates.TemplateResponse(
         "analytics.html",
@@ -30,6 +31,7 @@ async def analytics_page(request: Request):
             "recent_queries": recent_queries,
             "top_contributors": top_contributors,
             "token_stats": token_stats,
+            "token_timeline": token_timeline,
         },
     )
 
@@ -206,3 +208,48 @@ async def _get_token_stats() -> dict:
         return {"periods": periods, "by_operation": by_operation, "by_model": by_model}
     except Exception:
         return {"periods": {}, "by_operation": [], "by_model": []}
+
+
+async def _get_token_timeline(days: int = 30) -> dict:
+    """Daily token usage broken down by model for the last N days."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    try:
+        async with async_session() as session:
+            result = await session.execute(
+                select(
+                    cast(TokenUsage.created_at, Date).label("day"),
+                    TokenUsage.model,
+                    func.coalesce(
+                        func.sum(TokenUsage.input_tokens + TokenUsage.output_tokens), 0
+                    ).label("total"),
+                )
+                .where(TokenUsage.created_at >= cutoff)
+                .group_by("day", TokenUsage.model)
+                .order_by("day")
+            )
+            rows = result.all()
+
+        # Build {date_str: {model: total}} map
+        daily: dict[str, dict[str, int]] = {}
+        models: set[str] = set()
+        for row in rows:
+            day_str = row.day.isoformat()
+            models.add(row.model)
+            daily.setdefault(day_str, {})[row.model] = row.total
+
+        # Fill gaps (days with no usage)
+        all_days = []
+        d = cutoff.date()
+        today = datetime.now(timezone.utc).date()
+        while d <= today:
+            all_days.append(d.isoformat())
+            d += timedelta(days=1)
+
+        sorted_models = sorted(models)
+        datasets = {}
+        for model in sorted_models:
+            datasets[model] = [daily.get(day, {}).get(model, 0) for day in all_days]
+
+        return {"labels": all_days, "datasets": datasets}
+    except Exception:
+        return {"labels": [], "datasets": {}}

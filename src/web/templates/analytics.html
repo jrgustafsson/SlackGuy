@@ -45,6 +45,13 @@
     {% endfor %}
 </div>
 
+{% if token_timeline and token_timeline.labels %}
+<div class="card">
+    <h2>Daily Token Usage (30 days)</h2>
+    <canvas id="tokenChart" height="90"></canvas>
+</div>
+{% endif %}
+
 {% if token_stats.by_operation %}
 <div class="card">
     <h2>Token Usage by Operation (30 days)</h2>
@@ -133,4 +140,45 @@
         </tbody>
     </table>
 </div>
+
+{% if token_timeline and token_timeline.labels %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<script>
+const MODEL_COLORS = {
+    'gemini-2.5-flash': '#4285f4',
+    'gemini-2.5-flash-lite': '#34a853',
+    'gemini-2.5-pro': '#ea4335',
+    'claude-sonnet-4-6': '#7c3aed',
+    'claude-haiku-4-5-20251001': '#06b6d4',
+};
+const FALLBACK_COLORS = ['#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#f97316'];
+let colorIdx = 0;
+
+const labels = {{ token_timeline.labels | tojson }};
+const datasets = [];
+{% for model, data in token_timeline.datasets.items() %}
+datasets.push({
+    label: '{{ model }}',
+    data: {{ data | tojson }},
+    backgroundColor: MODEL_COLORS['{{ model }}'] || FALLBACK_COLORS[colorIdx++ % FALLBACK_COLORS.length],
+});
+{% endfor %}
+
+new Chart(document.getElementById('tokenChart'), {
+    type: 'bar',
+    data: { labels, datasets },
+    options: {
+        responsive: true,
+        scales: {
+            x: { stacked: true, ticks: { maxTicksLimit: 15 } },
+            y: { stacked: true, ticks: { callback: v => v >= 1e6 ? (v/1e6).toFixed(1)+'M' : v >= 1e3 ? (v/1e3).toFixed(0)+'K' : v }},
+        },
+        plugins: {
+            legend: { position: 'top' },
+            tooltip: { callbacks: { label: ctx => ctx.dataset.label + ': ' + ctx.parsed.y.toLocaleString() + ' tokens' }},
+        },
+    },
+});
+</script>
+{% endif %}
 {% endblock %}
