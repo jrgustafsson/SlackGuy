@@ -298,6 +298,16 @@ async def sync_connector(config: ConnectorConfig) -> int:
                     "Transient error on document '%s' (consecutive: %d): %s",
                     doc.title, consecutive_rate_limits, err_str[:120],
                 )
+                # Record transient failures too — prevents expensive reprocessing
+                # on every restart. Will be retried when the file is modified.
+                try:
+                    await _upsert_connector_doc(
+                        config.name, doc,
+                        sync_status="failed",
+                        error_message=f"transient: {err_str[:480]}",
+                    )
+                except Exception:
+                    logger.debug("Failed to record sync failure", exc_info=True)
             else:
                 logger.exception("Failed to sync document '%s'", doc.title)
                 # Record failure so we don't retry until the document changes

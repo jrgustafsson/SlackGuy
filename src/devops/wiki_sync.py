@@ -228,13 +228,14 @@ async def _sync_wiki_page(
             await session.commit()
             await session.refresh(learning)
     except Exception as e:
-        # Record failure with content hash so we skip until content changes
+        # Record failure with content hash so we skip until content changes.
+        # Record transient errors too — prevents expensive reprocessing on restart.
         err_str = str(e)
-        if not _is_transient(e):
-            await _upsert_wiki_doc(
-                connector_name, external_id, web_url, content_hash,
-                sync_status="failed", error_message=err_str[:500],
-            )
+        prefix = "transient: " if _is_transient(e) else ""
+        await _upsert_wiki_doc(
+            connector_name, external_id, web_url, content_hash,
+            sync_status="failed", error_message=f"{prefix}{err_str[:490]}",
+        )
         raise
 
     # Update sync state
