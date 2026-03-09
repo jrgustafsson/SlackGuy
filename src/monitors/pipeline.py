@@ -405,7 +405,7 @@ async def _score_relevance(item: FetchedItem, keywords: list[str]) -> tuple[dict
         raw = chat(
             prompt=prompt,
             system=system_prompt,
-            model=settings.extraction_model,
+            model=settings.scoring_model,
             max_tokens=1024,
             temperature=0.1,
             operation="monitor_score",

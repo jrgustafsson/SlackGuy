@@ -92,7 +92,7 @@ src/
 ## Key Patterns
 
 - **Sync/async bridging**: Slack Bolt runs synchronously. All async code (DB, Graphiti, LLM) is called via `run_async()` from `src/async_loop.py`, which manages a dedicated background event loop.
-- **LLM model routing**: Models prefixed with `gemini-` route to Google, everything else to Anthropic. Auto-fallback to Gemini on Anthropic usage limits. Configured via `INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTHESIS_MODEL`, `SQL_MODEL`.
+- **LLM model routing**: Models prefixed with `gemini-` route to Google, everything else to Anthropic. Auto-fallback to Gemini on Anthropic usage limits. Configured via `INTENT_MODEL`, `EXTRACTION_MODEL`, `SCORING_MODEL`, `SYNTHESIS_MODEL`, `SQL_MODEL`.
 - **Intent classification**: `COMMAND_DEFINITIONS` dict in `intent.py` is the single source of truth for all commands — regex patterns, descriptions, and examples. Regex matching runs first for known commands and common question patterns, then LLM fallback classifies ambiguous messages against the full command list (auto-generated from `COMMAND_DEFINITIONS`). Biased toward QUESTION when uncertain.
 - **Learning meta-instruction detection**: Messages like "Acme uses billing X, can you save that?" are detected by `LEARNING_META_RE` before the question-mark shortcut runs, so they're classified as LEARNING. The meta-instruction ("can you save that?") is stripped before ingestion via `strip_learning_meta()`.
 - **Thread conversation continuity**: In threads where the bot has already replied, it auto-responds to follow-up messages without requiring @mention — but only if at most 1 human user is in the thread (avoids interrupting 3-way conversations). Thread context (prior messages) is passed to the LLM for coherent multi-turn answers.

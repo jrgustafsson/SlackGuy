@@ -104,7 +104,7 @@ KnowledgeBase uses a tiered model strategy across two providers to minimize cost
 - **Prompt caching** is enabled automatically for Anthropic — repeated system prompts cost 90% less on cache hits
 - **Automatic fallback** — if Anthropic usage limits are hit, calls fall back to Gemini automatically
 
-All model choices are configurable via env vars (`INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTHESIS_MODEL`, `SQL_MODEL`). Any model prefixed with `gemini-` routes to Google, everything else to Anthropic. Expected cost for a 10-30 person team: roughly **$5-15/month**.
+All model choices are configurable via env vars (`INTENT_MODEL`, `EXTRACTION_MODEL`, `SCORING_MODEL`, `SYNTHESIS_MODEL`, `SQL_MODEL`). Any model prefixed with `gemini-` routes to Google, everything else to Anthropic. Expected cost for a 10-30 person team: roughly **$5-15/month**.
 
 Make sure you have billing enabled or sufficient credits in your Anthropic account. A Google API key (`GOOGLE_API_KEY`) is optional but strongly recommended for cost savings.
 
@@ -712,8 +712,9 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `DIGEST_CRON_DAY` | No | `mon` | Day of week for briefing |
 | `DIGEST_CRON_HOUR` | No | `9` | Hour (UTC) for briefing |
 | `COMPOSE_PROJECT_NAME` | No | *(directory name)* | Isolates multi-instance deployments |
-| `INTENT_MODEL` | No | `gemini-2.5-flash` | Model for intent classification (Gemini — cheapest) |
-| `EXTRACTION_MODEL` | No | `gemini-2.5-flash` | Model for Graphiti entity extraction (Gemini — cheapest) |
+| `INTENT_MODEL` | No | `gemini-2.5-flash` | Model for intent classification |
+| `EXTRACTION_MODEL` | No | `gemini-2.5-flash` | Model for Graphiti entity extraction |
+| `SCORING_MODEL` | No | `gemini-2.5-flash` | Model for monitor relevance scoring |
 | `SYNTHESIS_MODEL` | No | `claude-sonnet-4-6` | Model for user-facing answer synthesis (Sonnet 4.6 — highest quality) |
 | `SQL_MODEL` | No | `claude-haiku-4-5-20251001` | Model for SQL generation (Haiku 4.5 — good reasoning, low cost) |
 | `EXTERNAL_DB_CONFIG_PATH` | No | `external_databases.json` | Path to external DB config file |
