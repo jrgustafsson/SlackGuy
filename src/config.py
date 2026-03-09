@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     # Example: "Terna Systems is an IoT company building connected machine control.
     #  Team members: Johan, Nick, Anders. Products: Hub, Oxiom, globalConnectivity."
     bot_context: str = ""
+    # Team timezone for displaying dates/times (IANA format, e.g. Europe/Amsterdam)
+    bot_timezone: str = "UTC"
 
     # Web monitoring
     monitor_news_channel: str = ""

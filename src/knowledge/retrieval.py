@@ -2,7 +2,8 @@ import asyncio
 import logging
 import time
 import uuid
-from datetime import date
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from src.config import settings
 from sqlalchemy import cast, func, or_, select, ARRAY, String, Text
@@ -26,11 +27,19 @@ logger = logging.getLogger(__name__)
 
 
 def _system_context() -> dict[str, str]:
-    """Return common template vars for system prompts (today's date, team identity)."""
+    """Return common template vars for system prompts (date/time, timezone, team identity)."""
     ctx = ""
     if settings.bot_context:
         ctx = f"\nTeam/company context: {settings.bot_context}\n"
-    return {"today": date.today().isoformat(), "bot_context": ctx}
+    try:
+        tz = ZoneInfo(settings.bot_timezone)
+    except Exception:
+        tz = timezone.utc
+    now = datetime.now(tz)
+    return {
+        "today": now.strftime("%Y-%m-%d %H:%M %Z"),
+        "bot_context": ctx,
+    }
 
 
 # Approximate token budget for context (leaves room for system + question + output)
