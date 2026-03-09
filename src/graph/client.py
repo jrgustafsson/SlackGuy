@@ -25,6 +25,11 @@ logger = logging.getLogger(__name__)
 # requests internally, so overlapping episodes quickly hits API rate limits.
 _episode_semaphore = asyncio.Semaphore(1)
 
+# Global cooldown between consecutive add_episode calls (seconds).
+# Graphiti fires many parallel LLM calls per episode; this gap lets the
+# per-minute token budget recover before the next episode starts.
+_EPISODE_COOLDOWN = 8.0
+
 # Retry settings for rate-limited add_episode calls
 _MAX_RETRIES = 7
 _BASE_DELAY = 5.0  # seconds, doubles each retry (5, 10, 20, 40, 80, 160, 320)
@@ -167,6 +172,9 @@ async def add_episode(
                         custom_extraction_instructions
                     )
                 result = await g.add_episode(**ep_kwargs)
+                # Cooldown: let the per-minute token budget recover before
+                # releasing the semaphore to the next queued episode.
+                await asyncio.sleep(_EPISODE_COOLDOWN)
                 if hasattr(result, "episode"):
                     return str(result.episode.uuid)
                 return str(result)

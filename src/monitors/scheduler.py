@@ -10,9 +10,11 @@ from src.monitors.config import MonitorConfig
 
 logger = logging.getLogger(__name__)
 
-# Stagger startup: spread first runs across this window
+# Stagger startup: spread first runs across this window.
+# Minimum delay avoids overlap with connector/wiki/repo syncs which
+# also make heavy LLM calls via Graphiti during the first few minutes.
 _STAGGER_WINDOW = 30 * 60  # 30 minutes in seconds
-_STAGGER_MIN = 60  # minimum delay before first check
+_STAGGER_MIN = 3 * 60  # 3 minutes minimum delay before first check
 
 
 def schedule_monitor_checks(

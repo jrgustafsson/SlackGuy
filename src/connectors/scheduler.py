@@ -15,7 +15,7 @@ def schedule_connector_syncs(
 ) -> None:
     """Register periodic sync jobs for each connector.
 
-    The first sync runs ~60 s after boot so the bot is responsive immediately.
+    The first sync runs ~2 min after boot so the bot is responsive immediately.
     Subsequent syncs follow the configured interval.
     """
     from datetime import datetime, timedelta, timezone
@@ -28,10 +28,10 @@ def schedule_connector_syncs(
             hours=config.sync_interval_hours,
             args=[config],
             id=job_id,
-            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=60),
+            next_run_time=datetime.now(timezone.utc) + timedelta(minutes=2),
         )
         logger.info(
-            "Scheduled connector sync: '%s' every %d hour(s) (first run in ~60 s)",
+            "Scheduled connector sync: '%s' every %d hour(s) (first run in ~2 min)",
             config.name, config.sync_interval_hours,
         )
 

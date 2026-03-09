@@ -140,13 +140,15 @@ def main():
 
     scheduler = start_scheduler()
 
-    # Schedule periodic connector syncs (first run ~60 s after boot)
+    # Schedule periodic connector syncs (first run ~2 min after boot)
     if connector_configs:
         from src.connectors.scheduler import schedule_connector_syncs
 
         schedule_connector_syncs(scheduler, connector_configs)
 
-    # Schedule Azure DevOps wiki sync (first run ~60 s after boot)
+    # Schedule Azure DevOps wiki sync (first run ~5 min after boot)
+    # Staggered well after connector sync to avoid overwhelming Gemini's
+    # per-minute token limit — each add_episode fires many parallel LLM calls.
     if devops_config and devops_config.sync_wikis:
         from datetime import datetime, timedelta, timezone
         from src.devops.wiki_sync import sync_wiki
@@ -168,10 +170,10 @@ def main():
             "interval",
             hours=devops_config.wiki_sync_interval_hours,
             id="devops_wiki_sync",
-            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=60),
+            next_run_time=datetime.now(timezone.utc) + timedelta(minutes=5),
         )
 
-    # Schedule Azure DevOps Git repo doc sync (first run ~90 s after boot)
+    # Schedule Azure DevOps Git repo doc sync (first run ~10 min after boot)
     if devops_config and devops_config.sync_repos:
         from datetime import datetime, timedelta, timezone
         from src.devops.repo_sync import sync_repos
@@ -193,7 +195,7 @@ def main():
             "interval",
             hours=devops_config.repo_sync_interval_hours,
             id="devops_repo_sync",
-            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=90),
+            next_run_time=datetime.now(timezone.utc) + timedelta(minutes=10),
         )
         logger.info(
             "Git repo sync scheduled: %s (every %dh)",
