@@ -13,6 +13,7 @@ from src.knowledge.retrieval import (
     _deduplicate,
     _find_source_links_from_results,
     _format_context,
+    _system_context,
 )
 from src.llm.client import achat
 from src.llm.prompts import MEETING_PREP_PROMPT, MEETING_PREP_SYSTEM
@@ -51,7 +52,7 @@ async def prepare_meeting_briefing(
             devops_data=devops_data or "No DevOps data available.",
             monitor_items=monitor_items or "No recent news or mentions.",
         ),
-        system=MEETING_PREP_SYSTEM,
+        system=MEETING_PREP_SYSTEM.format(**_system_context()),
         model=settings.synthesis_model,
         max_tokens=3000,
         operation="meeting_prep",

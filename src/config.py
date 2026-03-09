@@ -66,6 +66,11 @@ class Settings(BaseSettings):
     # External databases
     external_db_config_path: str = "external_databases.json"
 
+    # Bot identity — tells the LLM who "we/us/our" refers to.
+    # Example: "Terna Systems is an IoT company building connected machine control.
+    #  Team members: Johan, Nick, Anders. Products: Hub, Oxiom, globalConnectivity."
+    bot_context: str = ""
+
     # Web monitoring
     monitor_news_channel: str = ""
     monitor_default_interval_hours: int = 3

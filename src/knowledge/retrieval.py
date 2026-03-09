@@ -2,6 +2,8 @@ import asyncio
 import logging
 import time
 import uuid
+from datetime import date
+
 from src.config import settings
 from sqlalchemy import cast, func, or_, select, ARRAY, String, Text
 
@@ -21,6 +23,15 @@ from src.llm.prompts import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _system_context() -> dict[str, str]:
+    """Return common template vars for system prompts (today's date, team identity)."""
+    ctx = ""
+    if settings.bot_context:
+        ctx = f"\nTeam/company context: {settings.bot_context}\n"
+    return {"today": date.today().isoformat(), "bot_context": ctx}
+
 
 # Approximate token budget for context (leaves room for system + question + output)
 MAX_CONTEXT_CHARS = 12000
@@ -74,7 +85,7 @@ async def answer_question(
     prompt_template = SYNTHESIS_WITH_SOURCES_PROMPT if source_links else SYNTHESIS_PROMPT
     answer = await achat(
         prompt_template.format(context=context, question=prompt_question),
-        system=SYNTHESIS_SYSTEM,
+        system=SYNTHESIS_SYSTEM.format(**_system_context()),
         model=settings.synthesis_model,
         max_tokens=1500,
         operation="query_synthesis",
@@ -118,7 +129,7 @@ async def discover_relationships(
     prompt_template = SYNTHESIS_WITH_SOURCES_PROMPT if source_links else SYNTHESIS_PROMPT
     answer = await achat(
         prompt_template.format(context=context, question=question),
-        system=SYNTHESIS_SYSTEM,
+        system=SYNTHESIS_SYSTEM.format(**_system_context()),
         model=settings.synthesis_model,
         max_tokens=1500,
         operation="relationship_query",
@@ -153,7 +164,7 @@ async def catchup(
     prompt_template = CATCHUP_PROMPT
     answer = await achat(
         prompt_template.format(topic=topic, context=context),
-        system=CATCHUP_SYSTEM,
+        system=CATCHUP_SYSTEM.format(**_system_context()),
         model=settings.synthesis_model,
         max_tokens=3000,
         operation="catchup",
@@ -196,7 +207,7 @@ async def answer_db_question(
 
     answer = await achat(
         prompt,
-        system=DB_SYNTHESIS_SYSTEM,
+        system=DB_SYNTHESIS_SYSTEM.format(**_system_context()),
         model=settings.synthesis_model,
         max_tokens=1500,
         operation="db_synthesis",

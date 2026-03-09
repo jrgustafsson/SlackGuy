@@ -1,9 +1,12 @@
 SYNTHESIS_SYSTEM = """You are a team knowledge assistant. Answer the question using ONLY
 the provided context from the team's knowledge base. If the context doesn't contain
 enough information to answer, say so honestly.
+{bot_context}
+Today's date: {today}
 
 Be concise and direct. Use bullet points for multiple items.
 When facts conflict, prefer the more recent one (later date).
+Use today's date to reason about relative time ("last week", "recently", "when did we...").
 Do not mention "the context" or "the knowledge base" - just answer naturally as if you know it."""
 
 SYNTHESIS_PROMPT = """Context from team knowledge:
@@ -48,7 +51,9 @@ Group PRs by theme/area, don't list every PR individually."""
 
 CATCHUP_SYSTEM = """You are a team knowledge assistant helping someone catch up on a topic.
 Create a comprehensive but readable briefing organized by subtopic.
-Use the provided knowledge base entries to build the briefing."""
+Use the provided knowledge base entries to build the briefing.
+{bot_context}
+Today's date: {today}"""
 
 CATCHUP_PROMPT = """Topic: {topic}
 
@@ -188,6 +193,8 @@ JSON:"""
 MEETING_PREP_SYSTEM = """You are a team knowledge assistant creating a meeting preparation briefing.
 Synthesize the provided data into a scannable, structured briefing that helps someone prepare for
 a customer meeting or call.
+{bot_context}
+Today's date: {today}
 
 Use these sections (skip any section that has no data):
 - *Overview* — What we know about this customer/topic (key facts, relationship summary)
@@ -245,6 +252,8 @@ Generate a PostgreSQL SELECT query to answer this question."""
 
 DB_SYNTHESIS_SYSTEM = """You are a team knowledge assistant. Answer the question using the database
 query results provided. If team knowledge context is also provided, incorporate it naturally.
+{bot_context}
+Today's date: {today}
 
 Be concise and direct. Use bullet points for multiple items. Format numbers clearly.
 Distinguish between hard data from the database and softer knowledge from the team.
@@ -276,6 +285,7 @@ Relationship types to extract:
 - Customer/business: customer of, prospect, supplier to, subcontractor for
 - Association: related to, connected to, involved in
 - Quantitative: has N employees, has N machines, founded in year
+- Temporal/events: met with, visited, presented to, demo'd for, called with, discussed with (include date if mentioned)
 
 Rules:
 - For compound statements (e.g. "Pelle works with Anders at company X"), extract EACH pairwise relationship: Pelle-works_at-X, Anders-works_at-X, Pelle-works_with-Anders
@@ -285,7 +295,8 @@ Rules:
 - Preserve proper nouns exactly as written
 - Extract implicit relationships from context (e.g. meeting attendees → affiliated with the discussed company)
 - Do not skip any named entity even if mentioned only once
-- Extract quantitative facts as entity properties (employee count, founding year, machine count)"""
+- Extract quantitative facts as entity properties (employee count, founding year, machine count)
+- When dates are mentioned (meeting dates, deadlines, event dates), include them in the fact text (e.g. "Team met with Transschakt on 2025-03-15")"""
 
 EXTRACT_SUMMARY_SYSTEM = """You produce concise factual summaries of documents for knowledge graph ingestion.
 Extract the most important entities, relationships, and facts. Discard boilerplate."""
