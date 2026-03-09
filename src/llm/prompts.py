@@ -302,15 +302,16 @@ EXTRACT_SUMMARY_SYSTEM = """You produce concise factual summaries of documents f
 Extract the most important entities, relationships, and facts. Discard boilerplate."""
 
 EXTRACT_SUMMARY_PROMPT = """Summarize this document for knowledge graph extraction.
+Be as concise as the output limit allows — prioritize the most important facts.
 
 Focus on:
 - Entities: people, organizations, products, technologies, projects, locations
 - Relationships between entities (ownership, collaboration, dependencies)
 - Key facts, decisions, dates, milestones, specifications
 - Technical capabilities and properties
+- Meeting outcomes, action items, and deadlines
 
 Rules:
-- Maximum 3000 characters
 - Use clear, declarative sentences (subject-verb-object)
 - Preserve proper nouns, version numbers, and dates exactly as written
 - Omit boilerplate, disclaimers, formatting instructions, and table of contents

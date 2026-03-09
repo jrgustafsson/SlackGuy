@@ -56,16 +56,43 @@ async def _translate_to_english(text: str) -> str:
         return text
 
 
+# Documents up to this size are kept in full (chunked if needed).
+# Typical internal team docs (presentations, meeting notes) fall under this.
+_FULL_CONTENT_THRESHOLD = 8000
+
+# Size tiers for summarization — larger documents get more aggressive compression.
+# (max_parsed_chars, max_output_tokens, description)
+_SUMMARY_TIERS = [
+    (15_000, 1500, "detailed"),    # 8K-15K chars: internal reports, long wiki pages
+    (30_000, 1000, "standard"),    # 15K-30K chars: external presentations
+    (60_000, 700, "lean"),         # 30K-60K chars: large manuals, long spec docs
+    (None, 500, "aggressive"),     # 60K+ chars: datasheets, huge reference docs
+]
+
+
+def _summary_tier(text_len: int) -> tuple[int, str]:
+    """Return (max_tokens, tier_name) based on parsed text length."""
+    for threshold, tokens, name in _SUMMARY_TIERS:
+        if threshold is None or text_len <= threshold:
+            return tokens, name
+    return 500, "aggressive"
+
+
 async def summarize_for_extraction(text: str) -> str:
     """Summarize long text for efficient Graphiti extraction.
 
-    Documents above _CHUNK_THRESHOLD are condensed via a cheap LLM call
-    (flash-lite) into a concise factual summary that fits in a single
-    Graphiti episode.  Falls back to the original text on failure — the
-    caller's existing chunking logic handles the rest.
+    Size-tiered: small documents (likely internal team content) are kept in
+    full.  Larger documents get progressively more aggressive summarization,
+    since they're typically external reference material (datasheets, vendor
+    presentations) where a concise factual extract is sufficient.
+
+    Falls back to the original text on failure — the caller's existing
+    chunking logic handles the rest.
     """
-    if len(text) <= _CHUNK_THRESHOLD:
+    if len(text) <= _FULL_CONTENT_THRESHOLD:
         return text
+
+    max_tokens, tier = _summary_tier(len(text))
 
     try:
         # Cap input to ~50K chars to avoid excessive token usage
@@ -74,14 +101,14 @@ async def summarize_for_extraction(text: str) -> str:
             prompt=EXTRACT_SUMMARY_PROMPT.format(text=input_text),
             system=EXTRACT_SUMMARY_SYSTEM,
             model=settings.scoring_model,  # flash-lite — cheap
-            max_tokens=1000,
+            max_tokens=max_tokens,
             temperature=0.1,
             operation="extraction_summary",
         )
         if summary and len(summary.strip()) >= 100:
             logger.info(
-                "Pre-summarized %d chars -> %d chars for extraction",
-                len(text), len(summary),
+                "Pre-summarized %d chars -> %d chars for extraction (%s tier)",
+                len(text), len(summary), tier,
             )
             return summary.strip()
         logger.warning("Summarization produced insufficient output, using original text")
