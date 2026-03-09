@@ -109,8 +109,18 @@ Models are configurable via env vars: `INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTH
 - **Scheduling**: APScheduler interval jobs per monitor, configurable check frequency
 - **robots.txt**: Respected for all non-search sources (cached per domain)
 
+### Token Usage Tracking (src/llm/tracking.py)
+- Every LLM call via `chat()`/`achat()` can be tagged with an `operation` name
+- Token counts (input, output, cached) are recorded to `token_usage` table per call
+- Cost warnings logged when individual calls exceed 5000 total tokens or 2000 output tokens
+- Large ingestion warnings logged when content splits into >3 chunks (each triggers expensive Graphiti extraction)
+- Monitor pipeline logs per-article token costs with Graphiti estimates
+- Web dashboard shows aggregated stats by period, operation, and model
+
+Tracked operations: `intent`, `query_synthesis`, `relationship_query`, `catchup`, `db_synthesis`, `translation`, `followup`, `action_points`, `meeting_prep`, `monitor_score`, `sql_gen`, `devops_synthesis`, `digest`, `goal_summary`
+
 ### Web Dashboard (src/web/)
 - FastAPI + Jinja2 + HTMX
 - Browse/search learnings
-- Analytics (query stats, contributors)
+- Analytics (query stats, contributors, LLM token usage)
 - Admin (config, export)

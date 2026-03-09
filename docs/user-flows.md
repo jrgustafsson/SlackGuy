@@ -586,6 +586,42 @@ The Slack command takes precedence over the `MONITOR_NEWS_CHANNEL` env var.
 
 Items posted to the news channel include category emoji, title with link, summary, source feed, and date. Ingested items are searchable through regular bot questions with `:satellite_antenna:` source badges.
 
+## LLM Token Usage (Web Dashboard)
+
+View token consumption broken down by time period, operation, and model at `/analytics` on the web dashboard:
+
+```
+LLM Token Usage
+
+  Today: 12,450 tokens (23 calls)
+  This Week: 89,200 tokens (156 calls)
+  This Month: 342,800 tokens (612 calls)
+
+Token Usage by Operation (30 days)
+  Operation          Calls   Input    Output   Total
+  query_synthesis    89      45,200   22,100   67,300
+  monitor_score      312     62,400   15,600   78,000
+  intent             156     3,120    780      3,900
+  digest             4       8,400    6,000    14,400
+  ...
+
+Token Usage by Model (30 days)
+  Model                  Calls   Input    Output   Total
+  gemini-2.5-flash       468     65,520   16,380   81,900
+  claude-sonnet-4-6      89      45,200   22,100   67,300
+  claude-haiku-4-5       12      2,400    1,200    3,600
+```
+
+Token tracking is automatic — every LLM call is tagged with an operation label. The bot also logs warnings for expensive operations:
+- Individual calls exceeding 5,000 total tokens
+- Ingestions that split into >3 chunks (each triggers Graphiti extraction)
+- Monitor check cycles with >10 new items to score
+
+Per-article token costs appear in the bot logs during monitor checks:
+```
+Monitor acme-news | Acme announces IoT deal | score=0.85 ... | tokens: score=380, graphiti_est~2000, total~2380
+```
+
 ## Greetings & Thanks
 
 The bot responds naturally to casual messages without hitting the LLM:

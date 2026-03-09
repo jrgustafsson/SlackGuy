@@ -30,6 +30,66 @@
     </div>
 </div>
 
+{% if token_stats and token_stats.periods %}
+<h2 style="margin-top: 32px; margin-bottom: 16px;">LLM Token Usage</h2>
+<div class="stats">
+    {% for label, data in [("Today", token_stats.periods.get("today", {})), ("This Week", token_stats.periods.get("week", {})), ("This Month", token_stats.periods.get("month", {}))] %}
+    <div class="stat">
+        <div class="value">{{ "{:,}".format(data.get("total", 0)) }}</div>
+        <div class="label">{{ label }} tokens</div>
+    </div>
+    <div class="stat">
+        <div class="value">{{ data.get("calls", 0) }}</div>
+        <div class="label">{{ label }} calls</div>
+    </div>
+    {% endfor %}
+</div>
+
+{% if token_stats.by_operation %}
+<div class="card">
+    <h2>Token Usage by Operation (30 days)</h2>
+    <table>
+        <thead>
+            <tr><th>Operation</th><th>Calls</th><th>Input</th><th>Output</th><th>Total</th></tr>
+        </thead>
+        <tbody>
+            {% for op in token_stats.by_operation %}
+            <tr>
+                <td>{{ op.operation }}</td>
+                <td>{{ op.calls }}</td>
+                <td>{{ "{:,}".format(op.input) }}</td>
+                <td>{{ "{:,}".format(op.output) }}</td>
+                <td>{{ "{:,}".format(op.total) }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+{% if token_stats.by_model %}
+<div class="card">
+    <h2>Token Usage by Model (30 days)</h2>
+    <table>
+        <thead>
+            <tr><th>Model</th><th>Calls</th><th>Input</th><th>Output</th><th>Total</th></tr>
+        </thead>
+        <tbody>
+            {% for m in token_stats.by_model %}
+            <tr>
+                <td>{{ m.model }}</td>
+                <td>{{ m.calls }}</td>
+                <td>{{ "{:,}".format(m.input) }}</td>
+                <td>{{ "{:,}".format(m.output) }}</td>
+                <td>{{ "{:,}".format(m.total) }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+{% endif %}
+
 <div class="card">
     <h2>Top Contributors</h2>
     <table>

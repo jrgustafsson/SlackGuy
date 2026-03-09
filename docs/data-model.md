@@ -83,6 +83,19 @@ Unique constraint on `(monitor_name, external_id)`.
 
 Monitor configurations are stored in the `bot_config` table with key prefix `monitor_feed:` and JSON-serialized values.
 
+### token_usage
+| Column | Type | Description |
+|---|---|---|
+| id | UUID PK | Primary key |
+| operation | VARCHAR(50) | Operation type (e.g. 'intent', 'query_synthesis', 'monitor_score', 'digest') |
+| model | VARCHAR(100) | LLM model used |
+| input_tokens | INT | Input/prompt tokens consumed |
+| output_tokens | INT | Output/completion tokens consumed |
+| cached_tokens | INT | Tokens served from prompt cache (Anthropic) |
+| created_at | TIMESTAMPTZ | When the call was made |
+
+Indexed on `created_at` and `operation`.
+
 ### bot_config
 | Column | Type | Description |
 |---|---|---|

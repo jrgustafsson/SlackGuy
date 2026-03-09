@@ -19,6 +19,7 @@ async def extract_action_points(text: str) -> list[dict]:
         model=settings.synthesis_model,
         max_tokens=2000,
         temperature=0.1,
+        operation="action_points",
     )
 
     # Strip markdown code fences if present

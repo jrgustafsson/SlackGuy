@@ -133,6 +133,11 @@ async def run_monitor_check(
         return result
 
     post_threshold = await _get_post_threshold()
+    if len(new_items) > 10:
+        logger.warning(
+            "Monitor %s: %d new items to score — high LLM cost expected",
+            config.name, len(new_items),
+        )
     logger.info(
         "Monitor %s: %d new items to process (post threshold=%.2f)",
         config.name, len(new_items), post_threshold,
@@ -140,7 +145,7 @@ async def run_monitor_check(
 
     for item in new_items:
         try:
-            score_result = await _score_relevance(item, config.keywords)
+            score_result, score_tokens = await _score_relevance(item, config.keywords)
             relevance = score_result.get("relevance_score", 0.0)
             category = score_result.get("category", "other")
             summary = score_result.get("summary", "")
@@ -161,9 +166,16 @@ async def run_monitor_check(
                 action = "ingest-only (old)" if too_old else "post+ingest"
             elif relevance >= 0.3:
                 action = "ingest-only"
+            graphiti_est = 0
+            if action.startswith(("post+ingest", "ingest")):
+                # Rough estimate: ~2000 tokens per Graphiti chunk
+                chunk_count = max(1, len(item.content or "") // 1500 + 1)
+                graphiti_est = chunk_count * 2000
             logger.info(
-                "Monitor %s | %s | score=%.2f interesting=%s category=%s -> %s",
+                "Monitor %s | %s | score=%.2f interesting=%s category=%s -> %s | "
+                "tokens: score=%d, graphiti_est~%d, total~%d",
                 config.name, item.title[:50], relevance, is_interesting, category, action,
+                score_tokens, graphiti_est, score_tokens + graphiti_est,
             )
 
             result.items.append(CheckResult(
@@ -369,8 +381,8 @@ def _build_relevance_system(team_context: str) -> str:
     return MONITOR_RELEVANCE_SYSTEM.format(team_context=ctx)
 
 
-async def _score_relevance(item: FetchedItem, keywords: list[str]) -> dict:
-    """Use LLM to evaluate relevance of an item."""
+async def _score_relevance(item: FetchedItem, keywords: list[str]) -> tuple[dict, int]:
+    """Use LLM to evaluate relevance of an item. Returns (result_dict, score_tokens)."""
     truncated_content = item.content[:_MAX_CONTENT_FOR_LLM]
     prompt = MONITOR_RELEVANCE_PROMPT.format(
         keywords=", ".join(keywords) if keywords else "(none specified)",
@@ -396,23 +408,25 @@ async def _score_relevance(item: FetchedItem, keywords: list[str]) -> dict:
             model=settings.extraction_model,
             max_tokens=1024,
             temperature=0.1,
+            operation="monitor_score",
         )
+        score_tokens = getattr(raw, "input_tokens", 0) + getattr(raw, "output_tokens", 0)
         result = _extract_json(raw)
         if result and "relevance_score" in result:
             logger.info(
                 "Relevance score for '%s': %s",
                 item.title[:60], json.dumps(result, ensure_ascii=False),
             )
-            return result
+            return result, score_tokens
 
         logger.warning(
             "Failed to parse relevance JSON for '%s'. Raw LLM output: %s",
             item.title[:60], raw[:500],
         )
-        return fallback
+        return fallback, score_tokens
     except Exception:
         logger.warning("LLM call failed for '%s'", item.title[:60], exc_info=True)
-        return fallback
+        return fallback, 0
 
 
 async def _get_news_channel() -> str:

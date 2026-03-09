@@ -28,6 +28,7 @@ async def generate_sql(
         model=settings.sql_model,
         max_tokens=1000,
         temperature=0.0,
+        operation="sql_gen",
     )
 
     sql = _extract_sql(response)
@@ -64,6 +65,7 @@ async def generate_sql_retry(
         model=settings.sql_model,
         max_tokens=1000,
         temperature=0.0,
+        operation="sql_gen",
     )
 
     return _extract_sql(response)

@@ -20,6 +20,7 @@ async def generate_follow_up_questions(thread_content: str) -> list[str]:
         model=settings.synthesis_model,
         max_tokens=1024,
         temperature=0.3,
+        operation="followup",
     )
 
     # Strip markdown code fences if present

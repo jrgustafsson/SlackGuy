@@ -255,6 +255,7 @@ async def _generate_digest(project_filter: str | None = None) -> tuple[str, int,
         system=DIGEST_SYSTEM,
         model=settings.synthesis_model,
         max_tokens=1500,
+        operation="digest",
     )
 
     pr_count = pr_summary.count("  - ") if has_prs else 0

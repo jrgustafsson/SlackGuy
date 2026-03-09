@@ -74,6 +74,7 @@ async def handle_devops_question(
         system=DEVOPS_SYNTHESIS_SYSTEM,
         model=settings.synthesis_model,
         max_tokens=1500,
+        operation="devops_synthesis",
     )
 
     return answer

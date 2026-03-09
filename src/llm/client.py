@@ -15,6 +15,27 @@ MAX_RETRIES = 6
 RETRY_DELAYS = [4, 8, 16, 32, 64, 120]  # seconds
 GEMINI_FALLBACK_MODEL = "gemini-2.5-flash"
 
+_WARN_TOTAL_TOKENS = 5000
+_WARN_OUTPUT_TOKENS = 2000
+
+
+class LLMResponse(str):
+    """A str subclass carrying token usage metadata from LLM calls."""
+
+    input_tokens: int
+    output_tokens: int
+    cached_tokens: int
+    model: str
+
+    def __new__(cls, text: str, *, input_tokens: int = 0, output_tokens: int = 0,
+                cached_tokens: int = 0, model: str = ""):
+        obj = super().__new__(cls, text)
+        obj.input_tokens = input_tokens
+        obj.output_tokens = output_tokens
+        obj.cached_tokens = cached_tokens
+        obj.model = model
+        return obj
+
 
 def _is_gemini(model: str | None) -> bool:
     return bool(model and model.startswith("gemini-"))
@@ -60,7 +81,7 @@ def _cacheable_system(system: str) -> list[dict]:
 def _gemini_chat_sync(
     prompt: str, system: str, model: str, max_tokens: int, temperature: float,
     stop_sequences: list[str] | None = None,
-) -> str:
+) -> LLMResponse:
     """Synchronous Gemini chat via google-genai."""
     from google.genai import types
 
@@ -85,7 +106,15 @@ def _gemini_chat_sync(
                 contents=contents,
                 config=types.GenerateContentConfig(**config_kwargs),
             )
-            return getattr(response, "text", "") or ""
+            text = getattr(response, "text", "") or ""
+            um = getattr(response, "usage_metadata", None)
+            return LLMResponse(
+                text,
+                input_tokens=getattr(um, "prompt_token_count", 0) or 0,
+                output_tokens=getattr(um, "candidates_token_count", 0) or 0,
+                cached_tokens=getattr(um, "cached_content_token_count", 0) or 0,
+                model=model,
+            )
         except Exception as e:
             if ("rate" in str(e).lower() or "429" in str(e) or "quota" in str(e).lower()) and attempt < MAX_RETRIES - 1:
                 delay = RETRY_DELAYS[attempt]
@@ -95,6 +124,40 @@ def _gemini_chat_sync(
                 raise
 
 
+def _warn_large_usage(result: LLMResponse, operation: str | None) -> None:
+    """Log a warning if token usage exceeds thresholds."""
+    total = result.input_tokens + result.output_tokens
+    if total > _WARN_TOTAL_TOKENS or result.output_tokens > _WARN_OUTPUT_TOKENS:
+        logger.warning(
+            "Large LLM request: model=%s, input=%d, output=%d, total=%d, operation=%s",
+            result.model, result.input_tokens, result.output_tokens, total, operation,
+        )
+
+
+def _maybe_record(result: LLMResponse, operation: str | None) -> None:
+    """Fire-and-forget token recording when operation is set."""
+    if not operation:
+        return
+    _warn_large_usage(result, operation)
+    try:
+        from src.llm.tracking import record_usage_sync
+        record_usage_sync(operation, result)
+    except Exception:
+        logger.debug("Failed to record token usage", exc_info=True)
+
+
+async def _maybe_record_async(result: LLMResponse, operation: str | None) -> None:
+    """Async fire-and-forget token recording when operation is set."""
+    if not operation:
+        return
+    _warn_large_usage(result, operation)
+    try:
+        from src.llm.tracking import record_usage
+        await record_usage(operation, result)
+    except Exception:
+        logger.debug("Failed to record token usage", exc_info=True)
+
+
 def chat(
     prompt: str,
     system: str = "",
@@ -102,11 +165,14 @@ def chat(
     max_tokens: int = 1024,
     temperature: float = 0.3,
     stop_sequences: list[str] | None = None,
-) -> str:
+    operation: str | None = None,
+) -> LLMResponse:
     resolved_model = model or settings.synthesis_model
     logger.info("chat() model=%s, prompt_len=%d", resolved_model, len(prompt))
     if _is_gemini(resolved_model):
-        return _gemini_chat_sync(prompt, system, resolved_model, max_tokens, temperature, stop_sequences)
+        result = _gemini_chat_sync(prompt, system, resolved_model, max_tokens, temperature, stop_sequences)
+        _maybe_record(result, operation)
+        return result
 
     client = get_client()
     messages = [{"role": "user", "content": prompt}]
@@ -125,12 +191,20 @@ def chat(
         try:
             response = client.messages.create(**kwargs)
             if not response.content:
-                return ""
+                return LLMResponse("", model=resolved_model)
             usage = response.usage
             cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
             if cache_read:
                 logger.debug("Prompt cache hit: %d tokens read from cache", cache_read)
-            return response.content[0].text
+            result = LLMResponse(
+                response.content[0].text,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                cached_tokens=cache_read,
+                model=resolved_model,
+            )
+            _maybe_record(result, operation)
+            return result
         except anthropic.RateLimitError:
             if attempt < MAX_RETRIES - 1:
                 delay = RETRY_DELAYS[attempt]
@@ -148,13 +222,15 @@ def chat(
         except (anthropic.BadRequestError, anthropic.APIStatusError) as e:
             if _is_usage_limit_error(e) and settings.google_api_key:
                 logger.warning("Anthropic usage limit hit, falling back to Gemini (%s)", GEMINI_FALLBACK_MODEL)
-                return _gemini_chat_sync(prompt, system, GEMINI_FALLBACK_MODEL, max_tokens, temperature, stop_sequences)
+                result = _gemini_chat_sync(prompt, system, GEMINI_FALLBACK_MODEL, max_tokens, temperature, stop_sequences)
+                _maybe_record(result, operation)
+                return result
             raise
 
 
 async def _gemini_achat(
     prompt: str, system: str, model: str, max_tokens: int, temperature: float,
-) -> str:
+) -> LLMResponse:
     """Async Gemini chat via google-genai."""
     import asyncio
     from google.genai import types
@@ -176,7 +252,15 @@ async def _gemini_achat(
                     max_output_tokens=max_tokens,
                 ),
             )
-            return getattr(response, "text", "") or ""
+            text = getattr(response, "text", "") or ""
+            um = getattr(response, "usage_metadata", None)
+            return LLMResponse(
+                text,
+                input_tokens=getattr(um, "prompt_token_count", 0) or 0,
+                output_tokens=getattr(um, "candidates_token_count", 0) or 0,
+                cached_tokens=getattr(um, "cached_content_token_count", 0) or 0,
+                model=model,
+            )
         except Exception as e:
             if ("rate" in str(e).lower() or "429" in str(e) or "quota" in str(e).lower()) and attempt < MAX_RETRIES - 1:
                 delay = RETRY_DELAYS[attempt]
@@ -192,13 +276,16 @@ async def achat(
     model: str | None = None,
     max_tokens: int = 1024,
     temperature: float = 0.3,
-) -> str:
+    operation: str | None = None,
+) -> LLMResponse:
     import asyncio
 
     resolved_model = model or settings.synthesis_model
     logger.info("achat() model=%s, prompt_len=%d", resolved_model, len(prompt))
     if _is_gemini(resolved_model):
-        return await _gemini_achat(prompt, system, resolved_model, max_tokens, temperature)
+        result = await _gemini_achat(prompt, system, resolved_model, max_tokens, temperature)
+        await _maybe_record_async(result, operation)
+        return result
 
     client = get_async_client()
     messages = [{"role": "user", "content": prompt}]
@@ -215,12 +302,20 @@ async def achat(
         try:
             response = await client.messages.create(**kwargs)
             if not response.content:
-                return ""
+                return LLMResponse("", model=resolved_model)
             usage = response.usage
             cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
             if cache_read:
                 logger.debug("Prompt cache hit: %d tokens read from cache", cache_read)
-            return response.content[0].text
+            result = LLMResponse(
+                response.content[0].text,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                cached_tokens=cache_read,
+                model=resolved_model,
+            )
+            await _maybe_record_async(result, operation)
+            return result
         except anthropic.RateLimitError:
             if attempt < MAX_RETRIES - 1:
                 delay = RETRY_DELAYS[attempt]
@@ -238,5 +333,7 @@ async def achat(
         except (anthropic.BadRequestError, anthropic.APIStatusError) as e:
             if _is_usage_limit_error(e) and settings.google_api_key:
                 logger.warning("Anthropic usage limit hit, falling back to Gemini (%s)", GEMINI_FALLBACK_MODEL)
-                return await _gemini_achat(prompt, system, GEMINI_FALLBACK_MODEL, max_tokens, temperature)
+                result = await _gemini_achat(prompt, system, GEMINI_FALLBACK_MODEL, max_tokens, temperature)
+                await _maybe_record_async(result, operation)
+                return result
             raise

@@ -40,6 +40,7 @@ async def _translate_to_english(text: str) -> str:
             model=settings.extraction_model,
             max_tokens=4000,
             temperature=0.1,
+            operation="translation",
         )
         return result.strip() if result else text
     except Exception:
@@ -107,6 +108,12 @@ async def ingest_learning(
 
     # Split long content into chunks for better graph extraction
     chunks = _split_into_chunks(attributed_text) if len(attributed_text) > _CHUNK_THRESHOLD else [attributed_text]
+
+    if len(chunks) > 3:
+        logger.warning(
+            "Large ingestion: %d chunks (%d chars) — each triggers Graphiti extraction",
+            len(chunks), len(attributed_text),
+        )
 
     # Use the source_type as the Graphiti episode source for proper provenance
     episode_source = source_type or "slack"

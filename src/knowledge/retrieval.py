@@ -77,6 +77,7 @@ async def answer_question(
         system=SYNTHESIS_SYSTEM,
         model=settings.synthesis_model,
         max_tokens=1500,
+        operation="query_synthesis",
     )
 
     await _log_query(question, answer, user_id, channel_id, start)
@@ -120,6 +121,7 @@ async def discover_relationships(
         system=SYNTHESIS_SYSTEM,
         model=settings.synthesis_model,
         max_tokens=1500,
+        operation="relationship_query",
     )
 
     await _log_query(question, answer, user_id, channel_id, start)
@@ -154,6 +156,7 @@ async def catchup(
         system=CATCHUP_SYSTEM,
         model=settings.synthesis_model,
         max_tokens=3000,
+        operation="catchup",
     )
 
     # Append source links after LLM response for catchup (structured briefing)
@@ -196,6 +199,7 @@ async def answer_db_question(
         system=DB_SYNTHESIS_SYSTEM,
         model=settings.synthesis_model,
         max_tokens=1500,
+        operation="db_synthesis",
     )
 
     await _log_query(f"[db:{db_name}] {question}", answer, user_id, channel_id, start)

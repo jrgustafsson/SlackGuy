@@ -7,7 +7,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 
 from src.db.database import async_session
-from src.db.models import Learning, QueryLog
+from src.db.models import Learning, QueryLog, TokenUsage
 
 TEMPLATES_DIR = Path(__file__).parent.parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
@@ -20,6 +20,7 @@ async def analytics_page(request: Request):
     stats = await _get_stats()
     recent_queries = await _get_recent_queries(limit=20)
     top_contributors = await _get_top_contributors(limit=10)
+    token_stats = await _get_token_stats()
 
     return templates.TemplateResponse(
         "analytics.html",
@@ -28,6 +29,7 @@ async def analytics_page(request: Request):
             "stats": stats,
             "recent_queries": recent_queries,
             "top_contributors": top_contributors,
+            "token_stats": token_stats,
         },
     )
 
@@ -135,3 +137,72 @@ async def _get_top_contributors(limit: int = 10) -> list[dict]:
         }
         for row in rows
     ]
+
+
+async def _get_token_stats() -> dict:
+    now = datetime.now(timezone.utc)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week_start = now - timedelta(days=7)
+    month_start = now - timedelta(days=30)
+
+    try:
+        async with async_session() as session:
+            # Period totals
+            periods = {}
+            for label, cutoff in [("today", today_start), ("week", week_start), ("month", month_start)]:
+                result = await session.execute(
+                    select(
+                        func.count(TokenUsage.id).label("calls"),
+                        func.coalesce(func.sum(TokenUsage.input_tokens), 0).label("input"),
+                        func.coalesce(func.sum(TokenUsage.output_tokens), 0).label("output"),
+                        func.coalesce(func.sum(TokenUsage.cached_tokens), 0).label("cached"),
+                    ).where(TokenUsage.created_at >= cutoff)
+                )
+                row = result.one()
+                periods[label] = {
+                    "calls": row.calls,
+                    "input": row.input,
+                    "output": row.output,
+                    "cached": row.cached,
+                    "total": row.input + row.output,
+                }
+
+            # By operation (last 30 days)
+            result = await session.execute(
+                select(
+                    TokenUsage.operation,
+                    func.count(TokenUsage.id).label("calls"),
+                    func.coalesce(func.sum(TokenUsage.input_tokens), 0).label("input"),
+                    func.coalesce(func.sum(TokenUsage.output_tokens), 0).label("output"),
+                )
+                .where(TokenUsage.created_at >= month_start)
+                .group_by(TokenUsage.operation)
+                .order_by(func.sum(TokenUsage.input_tokens + TokenUsage.output_tokens).desc())
+            )
+            by_operation = [
+                {"operation": r.operation, "calls": r.calls, "input": r.input,
+                 "output": r.output, "total": r.input + r.output}
+                for r in result.all()
+            ]
+
+            # By model (last 30 days)
+            result = await session.execute(
+                select(
+                    TokenUsage.model,
+                    func.count(TokenUsage.id).label("calls"),
+                    func.coalesce(func.sum(TokenUsage.input_tokens), 0).label("input"),
+                    func.coalesce(func.sum(TokenUsage.output_tokens), 0).label("output"),
+                )
+                .where(TokenUsage.created_at >= month_start)
+                .group_by(TokenUsage.model)
+                .order_by(func.sum(TokenUsage.input_tokens + TokenUsage.output_tokens).desc())
+            )
+            by_model = [
+                {"model": r.model, "calls": r.calls, "input": r.input,
+                 "output": r.output, "total": r.input + r.output}
+                for r in result.all()
+            ]
+
+        return {"periods": periods, "by_operation": by_operation, "by_model": by_model}
+    except Exception:
+        return {"periods": {}, "by_operation": [], "by_model": []}

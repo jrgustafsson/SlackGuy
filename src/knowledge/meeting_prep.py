@@ -54,6 +54,7 @@ async def prepare_meeting_briefing(
         system=MEETING_PREP_SYSTEM,
         model=settings.synthesis_model,
         max_tokens=3000,
+        operation="meeting_prep",
     )
 
     # Append source links after LLM response

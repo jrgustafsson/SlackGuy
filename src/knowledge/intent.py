@@ -336,6 +336,7 @@ def classify_intent(message: str) -> str:
         max_tokens=20,
         temperature=0.0,
         stop_sequences=["\n"],
+        operation="intent",
     ).strip().upper()
 
     logger.info("Intent LLM raw=%r for: %s", result, cleaned[:80])

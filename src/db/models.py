@@ -115,6 +115,28 @@ class BotConfig(Base):
     )
 
 
+class TokenUsage(Base):
+    __tablename__ = "token_usage"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    operation: Mapped[str] = mapped_column(String(50), nullable=False)
+    model: Mapped[str] = mapped_column(String(100), nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cached_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+    __table_args__ = (
+        Index("idx_token_usage_created_at", "created_at"),
+        Index("idx_token_usage_operation", "operation"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<TokenUsage {self.operation} {self.model} in={self.input_tokens} out={self.output_tokens}>"
+
+
 class MonitorItem(Base):
     __tablename__ = "monitor_items"
 

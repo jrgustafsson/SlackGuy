@@ -798,6 +798,7 @@ def _handle_goal_track(text, say, thread_ts):
                 system=GOAL_SUMMARY_SYSTEM,
                 model=settings.synthesis_model,
                 max_tokens=300,
+                operation="goal_summary",
             ))
         except Exception:
             logger.debug("Could not generate goal summary", exc_info=True)
@@ -1328,6 +1329,7 @@ def _handle_digest(text, channel_id, say, thread_ts):
                 system=DIGEST_SYSTEM,
                 model=settings.synthesis_model,
                 max_tokens=1500,
+                operation="digest",
             )
             pr_count = pr_summary.count("  - ") if has_prs else 0
             return text, len(learnings), pr_count
