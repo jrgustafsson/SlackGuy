@@ -12,7 +12,7 @@ from src.db.models import ConnectorDocument, Learning
 from src.devops.client import DevOpsClient
 from src.devops.config import DevOpsConfig
 from src.graph.client import add_episode
-from src.knowledge.ingestion import _split_into_chunks
+from src.knowledge.ingestion import _split_into_chunks, summarize_for_extraction
 
 logger = logging.getLogger(__name__)
 
@@ -204,8 +204,11 @@ async def _sync_repo_file(
     # Derive a display name from the file path
     file_display = file_path.lstrip("/")
 
+    # Pre-summarize long files to reduce Graphiti extraction cost
+    extraction_content = await summarize_for_extraction(content)
+
     # Ingest into Graphiti
-    attributed = f"(From Git repo {repo_name} — {file_display}): {content}"
+    attributed = f"(From Git repo {repo_name} — {file_display}): {extraction_content}"
     chunks = (
         _split_into_chunks(attributed)
         if len(attributed) > _CHUNK_THRESHOLD

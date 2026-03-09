@@ -8,7 +8,13 @@ from src.db.database import async_session
 from src.db.models import Learning
 from src.graph.client import add_episode
 from src.llm.client import achat
-from src.llm.prompts import GRAPHITI_EXTRACTION_INSTRUCTIONS, TRANSLATE_PROMPT, TRANSLATE_SYSTEM
+from src.llm.prompts import (
+    EXTRACT_SUMMARY_PROMPT,
+    EXTRACT_SUMMARY_SYSTEM,
+    GRAPHITI_EXTRACTION_INSTRUCTIONS,
+    TRANSLATE_PROMPT,
+    TRANSLATE_SYSTEM,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +54,41 @@ async def _translate_to_english(text: str) -> str:
     except Exception:
         logger.warning("Translation failed, using original text", exc_info=True)
         return text
+
+
+async def summarize_for_extraction(text: str) -> str:
+    """Summarize long text for efficient Graphiti extraction.
+
+    Documents above _CHUNK_THRESHOLD are condensed via a cheap LLM call
+    (flash-lite) into a concise factual summary that fits in a single
+    Graphiti episode.  Falls back to the original text on failure — the
+    caller's existing chunking logic handles the rest.
+    """
+    if len(text) <= _CHUNK_THRESHOLD:
+        return text
+
+    try:
+        # Cap input to ~50K chars to avoid excessive token usage
+        input_text = text[:50000]
+        summary = await achat(
+            prompt=EXTRACT_SUMMARY_PROMPT.format(text=input_text),
+            system=EXTRACT_SUMMARY_SYSTEM,
+            model=settings.scoring_model,  # flash-lite — cheap
+            max_tokens=1000,
+            temperature=0.1,
+            operation="extraction_summary",
+        )
+        if summary and len(summary.strip()) >= 100:
+            logger.info(
+                "Pre-summarized %d chars -> %d chars for extraction",
+                len(text), len(summary),
+            )
+            return summary.strip()
+        logger.warning("Summarization produced insufficient output, using original text")
+    except Exception:
+        logger.warning("Summarization failed, using original text", exc_info=True)
+
+    return text
 
 
 def _split_into_chunks(text: str) -> list[str]:
@@ -103,10 +144,13 @@ async def ingest_learning(
     # Translate non-English content before ingestion
     text = await _translate_to_english(text)
 
+    # Pre-summarize long content to reduce Graphiti extraction cost
+    extraction_text = await summarize_for_extraction(text)
+
     # Prefix content with author attribution for graph provenance
-    attributed_text = text
+    attributed_text = extraction_text
     if author_name:
-        attributed_text = f"(Shared by {author_name}): {text}"
+        attributed_text = f"(Shared by {author_name}): {extraction_text}"
 
     # Split long content into chunks for better graph extraction
     chunks = _split_into_chunks(attributed_text) if len(attributed_text) > _CHUNK_THRESHOLD else [attributed_text]

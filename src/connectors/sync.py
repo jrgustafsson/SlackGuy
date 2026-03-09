@@ -12,7 +12,7 @@ from src.connectors.sharepoint import SharePointConnector
 from src.db.database import async_session
 from src.db.models import ConnectorDocument, Learning
 from src.graph.client import add_episode
-from src.knowledge.ingestion import _split_into_chunks, _scope_to_group_id
+from src.knowledge.ingestion import _split_into_chunks, _scope_to_group_id, summarize_for_extraction
 
 logger = logging.getLogger(__name__)
 
@@ -128,8 +128,11 @@ async def _ingest_document(
         "document_title": doc.title,
     }
 
+    # Pre-summarize long documents to reduce Graphiti extraction cost
+    extraction_text = await summarize_for_extraction(text)
+
     # Prefix content with document attribution
-    attributed_text = f"(From {config.display_name} — {doc.title}): {text}"
+    attributed_text = f"(From {config.display_name} — {doc.title}): {extraction_text}"
 
     chunks = (
         _split_into_chunks(attributed_text)

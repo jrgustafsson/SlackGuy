@@ -11,7 +11,7 @@ from src.db.models import ConnectorDocument, Learning
 from src.devops.client import DevOpsClient
 from src.devops.config import DevOpsConfig
 from src.graph.client import add_episode
-from src.knowledge.ingestion import _split_into_chunks
+from src.knowledge.ingestion import _split_into_chunks, summarize_for_extraction
 
 logger = logging.getLogger(__name__)
 
@@ -186,8 +186,11 @@ async def _sync_wiki_page(
         or f"https://dev.azure.com/{config.organization}/{project}/_wiki/wikis/{wiki_name}{page_path}"
     )
 
+    # Pre-summarize long pages to reduce Graphiti extraction cost
+    extraction_content = await summarize_for_extraction(content)
+
     # Ingest into Graphiti
-    attributed = f"(From Azure DevOps Wiki — {wiki_name}{page_path}): {content}"
+    attributed = f"(From Azure DevOps Wiki — {wiki_name}{page_path}): {extraction_content}"
     chunks = (
         _split_into_chunks(attributed)
         if len(attributed) > _CHUNK_THRESHOLD

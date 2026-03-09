@@ -287,6 +287,27 @@ Rules:
 - Do not skip any named entity even if mentioned only once
 - Extract quantitative facts as entity properties (employee count, founding year, machine count)"""
 
+EXTRACT_SUMMARY_SYSTEM = """You produce concise factual summaries of documents for knowledge graph ingestion.
+Extract the most important entities, relationships, and facts. Discard boilerplate."""
+
+EXTRACT_SUMMARY_PROMPT = """Summarize this document for knowledge graph extraction.
+
+Focus on:
+- Entities: people, organizations, products, technologies, projects, locations
+- Relationships between entities (ownership, collaboration, dependencies)
+- Key facts, decisions, dates, milestones, specifications
+- Technical capabilities and properties
+
+Rules:
+- Maximum 3000 characters
+- Use clear, declarative sentences (subject-verb-object)
+- Preserve proper nouns, version numbers, and dates exactly as written
+- Omit boilerplate, disclaimers, formatting instructions, and table of contents
+- Do not add information not present in the source document
+
+Document:
+{text}"""
+
 TRANSLATE_SYSTEM = """You are a translator. Translate the provided text to English.
 If the text is already in English, return it exactly as-is.
 Preserve all proper nouns, company names, product names, person names, locations, and technical terms exactly as written.
