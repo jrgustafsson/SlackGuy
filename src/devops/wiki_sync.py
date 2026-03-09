@@ -23,6 +23,12 @@ _CHUNK_THRESHOLD = 4000
 _MIN_TEXT_LENGTH = 50
 
 
+def _is_transient(e: Exception) -> bool:
+    """Check if an error is transient (rate limit, 503) and worth retrying."""
+    err = str(e).lower()
+    return "rate" in err or "429" in str(e) or "503" in str(e) or "unavailable" in err
+
+
 async def sync_wiki(config: DevOpsConfig, client: DevOpsClient) -> int:
     """Sync all wiki pages from all projects into the knowledge graph."""
     synced = 0
@@ -87,7 +93,7 @@ async def sync_wiki(config: DevOpsConfig, client: DevOpsClient) -> int:
                 except Exception as e:
                     error_count += 1
                     err_str = str(e)
-                    is_rate_limit = "rate" in err_str.lower() or "429" in err_str
+                    is_transient = _is_transient(e)
                     is_auth_error = "401" in err_str or "403" in err_str
 
                     if is_auth_error:
@@ -96,11 +102,11 @@ async def sync_wiki(config: DevOpsConfig, client: DevOpsClient) -> int:
                             page.get("path"), err_str[:200],
                         )
                         break
-                    elif is_rate_limit:
+                    elif is_transient:
                         consecutive_rate_limits += 1
                         logger.warning(
-                            "Rate limited on wiki page '%s' (consecutive: %d)",
-                            page.get("path"), consecutive_rate_limits,
+                            "Transient error on wiki page '%s' (consecutive: %d): %s",
+                            page.get("path"), consecutive_rate_limits, err_str[:120],
                         )
                     else:
                         logger.exception(
@@ -224,8 +230,7 @@ async def _sync_wiki_page(
     except Exception as e:
         # Record failure with content hash so we skip until content changes
         err_str = str(e)
-        is_rate_limit = "rate" in err_str.lower() or "429" in err_str
-        if not is_rate_limit:
+        if not _is_transient(e):
             await _upsert_wiki_doc(
                 connector_name, external_id, web_url, content_hash,
                 sync_status="failed", error_message=err_str[:500],

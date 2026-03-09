@@ -51,6 +51,12 @@ class TextOverlapCrossEncoder(CrossEncoderClient):
         return scored
 
 
+def _is_transient_error(e: Exception) -> bool:
+    """Check if an error is transient (rate limit, server overload) and worth retrying."""
+    err = str(e).lower()
+    return "rate" in err or "429" in str(e) or "503" in str(e) or "unavailable" in err
+
+
 _graphiti: Graphiti | None = None
 _driver = None
 
@@ -241,12 +247,11 @@ async def add_episode(
                     return str(result.episode.uuid)
                 return str(result)
             except Exception as e:
-                is_rate_limit = "rate" in str(e).lower() or "429" in str(e)
-                if is_rate_limit and attempt < _MAX_RETRIES - 1:
+                if _is_transient_error(e) and attempt < _MAX_RETRIES - 1:
                     delay = _BASE_DELAY * (2 ** attempt)
                     logger.warning(
-                        "Rate limited on add_episode, retrying in %.1fs (attempt %d/%d)",
-                        delay, attempt + 1, _MAX_RETRIES,
+                        "Transient error on add_episode, retrying in %.1fs (attempt %d/%d): %s",
+                        delay, attempt + 1, _MAX_RETRIES, str(e)[:120],
                     )
                     await asyncio.sleep(delay)
                 else:

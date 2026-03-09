@@ -16,6 +16,12 @@ from src.knowledge.ingestion import _split_into_chunks, _scope_to_group_id
 
 logger = logging.getLogger(__name__)
 
+def _is_transient(e: Exception) -> bool:
+    """Check if an error is transient (rate limit, 503) and worth retrying."""
+    err = str(e).lower()
+    return "rate" in err or "429" in str(e) or "503" in str(e) or "unavailable" in err
+
+
 # Delay between episode ingestions (chunks within a document).
 # Each episode triggers multiple LLM calls inside Graphiti (entity extraction,
 # edge dedup, summaries), so this needs to be generous.
@@ -277,7 +283,7 @@ async def sync_connector(config: ConnectorConfig) -> int:
         except Exception as e:
             error_count += 1
             err_str = str(e)
-            is_rate_limit = "rate" in err_str.lower() or "429" in err_str
+            is_transient = _is_transient(e)
             is_auth_error = "401" in err_str or "403" in err_str
 
             if is_auth_error:
@@ -286,11 +292,11 @@ async def sync_connector(config: ConnectorConfig) -> int:
                     doc.title, err_str[:200],
                 )
                 break
-            elif is_rate_limit:
+            elif is_transient:
                 consecutive_rate_limits += 1
                 logger.warning(
-                    "Rate limited on document '%s' (consecutive: %d)",
-                    doc.title, consecutive_rate_limits,
+                    "Transient error on document '%s' (consecutive: %d): %s",
+                    doc.title, consecutive_rate_limits, err_str[:120],
                 )
             else:
                 logger.exception("Failed to sync document '%s'", doc.title)
