@@ -116,7 +116,7 @@ src/
 ## Docker Compose
 
 - Databases use **named volumes** (`neo4j_data`, `pg_data`) — avoids Linux permission issues with bind mounts. `COMPOSE_PROJECT_NAME` automatically prefixes volumes for multi-instance isolation.
-- Database ports are **not exposed** to the host — only accessed via Docker internal DNS.
+- No service ports are exposed to the host — all inter-service communication uses Docker internal DNS. Remote access via SSH tunnel to container IPs (see `docs/remote-view.md`).
 - Web dashboard starts automatically with `docker compose up -d` (no profile needed). Its port is not exposed to the host — access via SSH tunnel to the container IP (see `docs/remote-view.md`).
 - Application logs bind-mounted to `./logs/bot/` and `./logs/web/` with `RotatingFileHandler` (5 x 10 MB).
 - Docker log rotation configured via `x-logging` YAML anchor (json-file driver, 5 x 10 MB).
@@ -128,7 +128,7 @@ src/
 - **Alembic logging hijack**: Alembic's `fileConfig()` replaces the root logger. Fixed by passing `skip_logging_config=True` via config attributes when running programmatically.
 - **`--env-file` scope**: `docker compose --env-file .env.x` must be on every command (build, up, down, logs). Running `docker compose build && docker compose --env-file .env.x up` won't pass the env file to build.
 - **Linux bind mount permissions**: Neo4j (uid 7474) and Postgres (uid 999) can't write to host directories owned by other users. That's why databases use named volumes, not bind mounts.
-- **Port conflicts with multi-instance**: Neo4j ports are bound to `127.0.0.1`. For multiple instances, set unique `NEO4J_HTTP_PORT` and `NEO4J_BOLT_PORT` per instance.
+- **Port conflicts with multi-instance**: No service ports are exposed to the host. Each instance is isolated by `COMPOSE_PROJECT_NAME`.
 - **SharePoint SITE_IDS**: Site IDs contain commas (`hostname,siteGuid,webGuid`), so multiple site IDs use semicolons as delimiter.
 - **Gemini model availability**: Google periodically retires preview models. If extraction fails with 404, update the model name in config.
 

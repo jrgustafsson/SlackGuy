@@ -10,7 +10,7 @@ This page is a quick reference for the Docker Compose stack internals.
 
 | Service | Image | Ports | Purpose |
 |---|---|---|---|
-| `neo4j` | `neo4j:5-community` | 7474 (browser), 7687 (bolt) | Knowledge graph storage |
+| `neo4j` | `neo4j:5-community` | 7474/7687 (internal only) | Knowledge graph storage |
 | `postgres` | `postgres:16` | 5432 | Application data (learnings, query logs, config) |
 | `bot` | Built from `Dockerfile` | None (outbound WebSocket only) | Slack bot (Socket Mode) |
 | `web` | Built from `Dockerfile` | 8000 (internal only) | FastAPI web dashboard (starts automatically, access via SSH tunnel) |
