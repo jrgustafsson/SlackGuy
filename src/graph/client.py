@@ -133,6 +133,44 @@ async def close_graphiti():
         _driver = None
 
 
+def _get_tracker_snapshot(g: Graphiti) -> tuple[int, int]:
+    """Snapshot Graphiti's cumulative token usage (input, output)."""
+    try:
+        total = g.token_tracker.get_total_usage()
+        return (total.input_tokens, total.output_tokens)
+    except Exception:
+        return (0, 0)
+
+
+async def _record_graphiti_usage(
+    operation: str, model: str,
+    before: tuple[int, int], after: tuple[int, int],
+) -> None:
+    """Record the delta between two tracker snapshots to the token_usage table."""
+    input_delta = after[0] - before[0]
+    output_delta = after[1] - before[1]
+    if input_delta <= 0 and output_delta <= 0:
+        return
+    logger.info(
+        "Graphiti episode tokens: input=%d, output=%d, total=%d, operation=%s",
+        input_delta, output_delta, input_delta + output_delta, operation,
+    )
+    try:
+        from src.llm.tracking import record_usage
+
+        class _Usage:
+            pass
+
+        usage = _Usage()
+        usage.input_tokens = input_delta
+        usage.output_tokens = output_delta
+        usage.cached_tokens = 0
+        usage.model = model
+        await record_usage(operation, usage)
+    except Exception:
+        logger.debug("Failed to record Graphiti token usage", exc_info=True)
+
+
 async def add_episode(
     content: str,
     source: str = "slack",
@@ -156,10 +194,14 @@ async def add_episode(
             parts.append(f"| {metadata['source_url']}")
         source_desc = " ".join(parts)
 
+    # Determine Graphiti's LLM model for tracking
+    graphiti_model = settings.extraction_model
+
     # Serialize episodes and retry on rate limits
     async with _episode_semaphore:
         for attempt in range(_MAX_RETRIES):
             try:
+                before = _get_tracker_snapshot(g)
                 ep_kwargs = dict(
                     name=f"learning_{ref_time.isoformat()}",
                     episode_body=content,
@@ -172,6 +214,13 @@ async def add_episode(
                         custom_extraction_instructions
                     )
                 result = await g.add_episode(**ep_kwargs)
+
+                # Record Graphiti's internal LLM usage
+                after = _get_tracker_snapshot(g)
+                await _record_graphiti_usage(
+                    f"graphiti:{source}", graphiti_model, before, after,
+                )
+
                 # Cooldown: let the per-minute token budget recover before
                 # releasing the semaphore to the next queued episode.
                 await asyncio.sleep(_EPISODE_COOLDOWN)

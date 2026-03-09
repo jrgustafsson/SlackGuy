@@ -612,7 +612,7 @@ Token Usage by Model (30 days)
   claude-haiku-4-5       12      2,400    1,200    3,600
 ```
 
-Token tracking is automatic — every LLM call is tagged with an operation label. The bot also logs warnings for expensive operations:
+Token tracking is automatic — every LLM call is tagged with an operation label, including Graphiti's internal calls (entity extraction, dedup, edge creation) which are tracked as `graphiti:slack`, `graphiti:sharepoint`, etc. The bot also logs warnings for expensive operations:
 - Individual calls exceeding 5,000 total tokens
 - Ingestions that split into >3 chunks (each triggers Graphiti extraction)
 - Monitor check cycles with >10 new items to score

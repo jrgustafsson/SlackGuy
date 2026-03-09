@@ -109,15 +109,18 @@ Models are configurable via env vars: `INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTH
 - **Scheduling**: APScheduler interval jobs per monitor, configurable check frequency
 - **robots.txt**: Respected for all non-search sources (cached per domain)
 
-### Token Usage Tracking (src/llm/tracking.py)
+### Token Usage Tracking (src/llm/tracking.py, src/graph/client.py)
 - Every LLM call via `chat()`/`achat()` can be tagged with an `operation` name
 - Token counts (input, output, cached) are recorded to `token_usage` table per call
+- Graphiti's internal LLM calls (entity extraction, dedup, edge creation) are tracked via `token_tracker.get_total_usage()` delta snapshots around each `add_episode()`, recorded as `graphiti:<source>` operations
 - Cost warnings logged when individual calls exceed 5000 total tokens or 2000 output tokens
 - Large ingestion warnings logged when content splits into >3 chunks (each triggers expensive Graphiti extraction)
 - Monitor pipeline logs per-article token costs with Graphiti estimates
 - Web dashboard shows aggregated stats by period, operation, and model
 
-Tracked operations: `intent`, `query_synthesis`, `relationship_query`, `catchup`, `db_synthesis`, `translation`, `followup`, `action_points`, `meeting_prep`, `monitor_score`, `sql_gen`, `devops_synthesis`, `digest`, `goal_summary`
+Direct operations: `intent`, `query_synthesis`, `relationship_query`, `catchup`, `db_synthesis`, `translation`, `followup`, `action_points`, `meeting_prep`, `monitor_score`, `sql_gen`, `devops_synthesis`, `digest`, `goal_summary`
+
+Graphiti operations: `graphiti:slack`, `graphiti:sharepoint`, `graphiti:azure_devops`, `graphiti:web_monitor`
 
 ### Web Dashboard (src/web/)
 - FastAPI + Jinja2 + HTMX
