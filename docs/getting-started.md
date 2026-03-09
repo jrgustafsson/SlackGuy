@@ -171,7 +171,7 @@ That is all you need to edit. Everything else is self-contained:
 | What | Where it lives | How it's wired |
 |---|---|---|
 | Neo4j (knowledge graph) | `neo4j` container, ports 7474/7687 (internal only) | docker-compose hardcodes `bolt://neo4j:7687` for the bot and web containers |
-| PostgreSQL (app data) | `postgres` container, port 5432 | docker-compose hardcodes `postgresql+asyncpg://kb:<DB_PASSWORD>@postgres:5432/knowledgebase` |
+| PostgreSQL (app data) | `postgres` container, port 5432 (internal only) | docker-compose hardcodes `postgresql+asyncpg://kb:<DB_PASSWORD>@postgres:5432/knowledgebase` |
 | Bot | `bot` container | Connects to Slack via Socket Mode (outbound WebSocket, no inbound ports) |
 | Web dashboard | `web` container, port 8000 | Starts automatically; access via SSH tunnel to container IP (see `docs/remote-view.md`) |
 
@@ -629,17 +629,8 @@ You can run separate KnowledgeBase stacks for different organizations on a singl
 
 1. **Different API credentials** (each org has its own Slack app + tokens)
 2. **A unique `COMPOSE_PROJECT_NAME`** (isolates containers, networks, and volumes)
-3. **Non-colliding host ports** (only matters for ports exposed to the host)
 
-### What would collide with the defaults
-
-| Resource | Default | Why it collides |
-|---|---|---|
-| PostgreSQL port | `5432` | Two containers can't both bind to the same host port |
-| Docker volumes | `neo4j_data`, `pg_data` | Compose prefixes with project name — only collides if the name is the same |
-| Docker network | auto-created | Same as volumes - scoped to project name |
-
-The internal container-to-container wiring (`bolt://neo4j:7687`, `postgresql://...@postgres:5432/...`) is unaffected - those use Docker's internal DNS within each project's network and never touch the host.
+No service ports are exposed to the host, so there are no port conflicts between instances. Docker volumes and networks are automatically scoped by `COMPOSE_PROJECT_NAME`. All inter-service communication uses Docker's internal DNS (`bolt://neo4j:7687`, `postgresql://...@postgres:5432/...`).
 
 ### Example: two instances side by side
 
@@ -654,8 +645,6 @@ SLACK_APP_TOKEN=xapp-acme-...
 ANTHROPIC_API_KEY=sk-ant-...
 VOYAGE_API_KEY=pa-...
 
-# Default port (first instance keeps the default)
-POSTGRES_PORT=5432
 ```
 
 **Instance 2** - `.env.globex`:
@@ -667,8 +656,6 @@ SLACK_APP_TOKEN=xapp-globex-...
 ANTHROPIC_API_KEY=sk-ant-...
 VOYAGE_API_KEY=pa-...
 
-# Shifted port (avoid collision with instance 1)
-POSTGRES_PORT=5433
 ```
 
 Start them:
@@ -698,11 +685,11 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 |---|---|
 | Bot container exits immediately | Check `docker compose logs bot`. Usually a missing or invalid token. |
 | `Graphiti initialized` never appears | Neo4j may still be starting. The bot waits for the health check but large first-run APOC plugin installs can be slow. Wait and retry. |
-| `Connection refused` to Neo4j or PostgreSQL | Neo4j and web ports are internal only — access via SSH tunnel to container IPs (see [remote-view.md](remote-view.md)). For PostgreSQL, check if another service is using port 5432. |
+| `Connection refused` to Neo4j or PostgreSQL | All service ports are internal only — access via SSH tunnel to container IPs (see [remote-view.md](remote-view.md)). |
 | Slack says "This app can't be reached" | Ignore it - Socket Mode doesn't use HTTP. Check the bot logs; if you see "Slack bot is running" it's connected. |
 | Bot doesn't respond to @mentions | Verify the `app_mention` event subscription is enabled and the bot is invited to the channel. |
 | Bot doesn't respond to DMs | Verify **Messages Tab** is enabled in App Home settings and `message.im` is subscribed. |
-| Port already in use (multi-instance) | Set `POSTGRES_PORT` to an unused port in the second instance's `.env`. Neo4j and web ports are internal only. |
+| Port already in use (multi-instance) | No service ports are exposed to the host. Each instance is isolated by `COMPOSE_PROJECT_NAME`. |
 
 ---
 
@@ -725,7 +712,6 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `DIGEST_CRON_DAY` | No | `mon` | Day of week for briefing |
 | `DIGEST_CRON_HOUR` | No | `9` | Hour (UTC) for briefing |
 | `COMPOSE_PROJECT_NAME` | No | *(directory name)* | Isolates multi-instance deployments |
-| `POSTGRES_PORT` | No | `5432` | Host port for PostgreSQL |
 | `INTENT_MODEL` | No | `gemini-2.5-flash` | Model for intent classification (Gemini — cheapest) |
 | `EXTRACTION_MODEL` | No | `gemini-2.5-flash` | Model for Graphiti entity extraction (Gemini — cheapest) |
 | `SYNTHESIS_MODEL` | No | `claude-sonnet-4-6` | Model for user-facing answer synthesis (Sonnet 4.6 — highest quality) |

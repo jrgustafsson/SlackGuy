@@ -10,6 +10,7 @@ On the server, look up the IP of each container you need:
 
 ```bash
 docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' knowledgebase-neo4j-1
+docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' knowledgebase-postgres-1
 docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' knowledgebase-web-1
 ```
 
@@ -20,7 +21,7 @@ docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' kno
 From your local machine, forward to the container IPs (replace with the actual IPs from above):
 
 ```bash
-ssh -L 7474:172.23.0.2:7474 -L 7687:172.23.0.2:7687 -L 8000:172.23.0.4:8000 service_johan
+ssh -L 7474:172.23.0.2:7474 -L 7687:172.23.0.2:7687 -L 5432:172.23.0.3:5432 -L 8000:172.23.0.4:8000 service_johan
 ```
 
 Then open in your browser:
