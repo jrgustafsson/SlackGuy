@@ -32,8 +32,10 @@ _BACKOFF_MAX = 320.0
 # Minimum text length to be worth ingesting
 _MIN_TEXT_LENGTH = 50
 
-# Maximum characters per chunk for Graphiti episodes
-_CHUNK_THRESHOLD = 1500
+# Maximum characters per chunk for Graphiti episodes.
+# Larger chunks = fewer episodes = fewer LLM calls per document.
+# Graphiti handles 4-5K char episodes well; the LLM context window is 128K+.
+_CHUNK_THRESHOLD = 4000
 
 
 def _create_connector(config: ConnectorConfig) -> BaseConnector:
@@ -59,7 +61,9 @@ async def _get_synced_docs(connector_name: str) -> dict[str, ConnectorDocument]:
 async def _upsert_connector_doc(
     connector_name: str,
     doc: DocumentInfo,
-    learning_id: uuid.UUID,
+    learning_id: uuid.UUID | None = None,
+    sync_status: str = "synced",
+    error_message: str | None = None,
 ) -> None:
     """Create or update a ConnectorDocument sync record."""
     from sqlalchemy import select
@@ -76,9 +80,12 @@ async def _upsert_connector_doc(
         if existing:
             existing.last_modified = doc.modified_at
             existing.last_synced = datetime.now(timezone.utc)
-            existing.learning_id = learning_id
             existing.title = doc.title
             existing.external_url = doc.web_url
+            existing.sync_status = sync_status
+            existing.error_message = error_message
+            if learning_id is not None:
+                existing.learning_id = learning_id
         else:
             cd = ConnectorDocument(
                 id=uuid.uuid4(),
@@ -89,6 +96,8 @@ async def _upsert_connector_doc(
                 last_modified=doc.modified_at,
                 last_synced=datetime.now(timezone.utc),
                 learning_id=learning_id,
+                sync_status=sync_status,
+                error_message=error_message,
             )
             session.add(cd)
 
@@ -187,9 +196,14 @@ async def sync_connector(config: ConnectorConfig) -> int:
 
     for idx, doc in enumerate(documents, 1):
         try:
-            # Skip if already synced and not modified
+            # Skip if already processed (synced or failed) and not modified
             existing = synced_docs.get(doc.external_id)
             if existing and existing.last_modified == doc.modified_at:
+                if existing.sync_status == "failed":
+                    logger.debug(
+                        "Skipping previously failed doc '%s': %s",
+                        doc.title, existing.error_message or "unknown error",
+                    )
                 skipped_count += 1
                 continue
 
@@ -230,7 +244,11 @@ async def sync_connector(config: ConnectorConfig) -> int:
             text = parse_document(raw, doc.file_extension)
 
             if len(text.strip()) < _MIN_TEXT_LENGTH:
-                logger.info("Skipping '%s' — too little text (%d chars)", doc.title, len(text.strip()))
+                msg = f"Insufficient text after parsing ({len(text.strip())} chars)"
+                logger.info("Skipping '%s' — %s", doc.title, msg)
+                await _upsert_connector_doc(
+                    config.name, doc, sync_status="failed", error_message=msg,
+                )
                 skipped_count += 1
                 continue
 
@@ -242,7 +260,10 @@ async def sync_connector(config: ConnectorConfig) -> int:
             )
 
             # Track sync state
-            await _upsert_connector_doc(config.name, doc, learning.id)
+            await _upsert_connector_doc(
+                config.name, doc, learning.id,
+                sync_status="synced", error_message=None,
+            )
             synced_count += 1
             consecutive_rate_limits = 0  # Reset on success
 
@@ -273,6 +294,15 @@ async def sync_connector(config: ConnectorConfig) -> int:
                 )
             else:
                 logger.exception("Failed to sync document '%s'", doc.title)
+                # Record failure so we don't retry until the document changes
+                try:
+                    await _upsert_connector_doc(
+                        config.name, doc,
+                        sync_status="failed",
+                        error_message=err_str[:500],
+                    )
+                except Exception:
+                    logger.debug("Failed to record sync failure", exc_info=True)
 
             # After many consecutive errors, pause to avoid hammering a broken API
             if error_count >= 5 and error_count % 5 == 0:

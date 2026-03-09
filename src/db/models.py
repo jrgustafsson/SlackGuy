@@ -93,6 +93,8 @@ class ConnectorDocument(Base):
     last_modified: Mapped[str | None] = mapped_column(String(100))
     last_synced: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     learning_id: Mapped[uuid.UUID | None] = mapped_column()
+    sync_status: Mapped[str] = mapped_column(String(20), default="synced")
+    error_message: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
         Index("idx_connector_docs_name_extid", "connector_name", "external_id", unique=True),
