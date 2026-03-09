@@ -8,7 +8,7 @@ from src.config import settings
 from src.db.database import async_session
 from src.db.models import Learning
 from src.graph.queries import get_recent_entities
-from src.llm.client import chat
+from src.llm.client import achat
 from src.llm.prompts import DIGEST_PROMPT, DIGEST_SYSTEM
 from src.slack.formatters import digest_blocks
 
@@ -244,8 +244,8 @@ async def _generate_digest(project_filter: str | None = None) -> tuple[str, int,
     if len(learnings_text) > 10000:
         learnings_text = learnings_text[:10000] + "\n... (truncated)"
 
-    digest_text = chat(
-        DIGEST_PROMPT.format(
+    digest_text = await achat(
+        prompt=DIGEST_PROMPT.format(
             pr_summary=pr_summary,
             count=len(learnings),
             learnings=learnings_text,

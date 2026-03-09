@@ -12,7 +12,7 @@ from src.config import settings
 from src.db.database import async_session
 from src.db.models import Learning, MonitorItem
 from src.knowledge.ingestion import ingest_learning
-from src.llm.client import chat
+from src.llm.client import achat
 from src.llm.prompts import MONITOR_RELEVANCE_PROMPT, MONITOR_RELEVANCE_SYSTEM
 from src.monitors.config import MonitorConfig
 from src.monitors.sources.base import (
@@ -402,7 +402,7 @@ async def _score_relevance(item: FetchedItem, keywords: list[str]) -> tuple[dict
     }
 
     try:
-        raw = chat(
+        raw = await achat(
             prompt=prompt,
             system=system_prompt,
             model=settings.scoring_model,
