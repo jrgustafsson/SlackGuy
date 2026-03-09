@@ -1,3 +1,5 @@
+import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -6,10 +8,27 @@ from fastapi.templating import Jinja2Templates
 
 from src.web.routes import admin, analytics, graph, learnings
 
+logger = logging.getLogger(__name__)
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-app = FastAPI(title="KnowledgeBase Dashboard", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Initialize database connections on startup, close on shutdown."""
+    from src.db.database import init_db
+    from src.graph.client import close_graphiti, init_neo4j_driver
+
+    logger.info("Web dashboard starting — initializing connections...")
+    await init_db()
+    await init_neo4j_driver()
+    logger.info("Web dashboard ready.")
+    yield
+    await close_graphiti()
+    logger.info("Web dashboard shutdown.")
+
+
+app = FastAPI(title="KnowledgeBase Dashboard", version="0.1.0", lifespan=lifespan)
 
 app.include_router(learnings.router, prefix="/learnings", tags=["learnings"])
 app.include_router(graph.router, prefix="/graph", tags=["graph"])

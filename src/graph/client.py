@@ -55,6 +55,19 @@ _graphiti: Graphiti | None = None
 _driver = None
 
 
+async def init_neo4j_driver():
+    """Initialize only the Neo4j driver (for read-only web dashboard use)."""
+    global _driver
+    if _driver is not None:
+        return _driver
+    _driver = AsyncGraphDatabase.driver(
+        settings.neo4j_uri,
+        auth=(settings.neo4j_user, settings.neo4j_password),
+    )
+    logger.info("Neo4j driver initialized (read-only mode).")
+    return _driver
+
+
 async def init_graphiti() -> Graphiti:
     global _graphiti, _driver
     _driver = AsyncGraphDatabase.driver(
