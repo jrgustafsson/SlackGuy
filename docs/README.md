@@ -14,10 +14,7 @@ See **[getting-started.md](getting-started.md)** for the full step-by-step guide
 
 ```bash
 cp .env.example .env   # fill in the required API keys
-docker compose up -d   # starts Neo4j, PostgreSQL, and the bot
-
-# Optional: include the web dashboard
-docker compose --profile web up -d
+docker compose up -d   # starts Neo4j, PostgreSQL, bot, and web dashboard
 ```
 
 ### Development

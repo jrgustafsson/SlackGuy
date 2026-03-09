@@ -117,7 +117,7 @@ src/
 
 - Databases use **named volumes** (`neo4j_data`, `pg_data`) — avoids Linux permission issues with bind mounts. `COMPOSE_PROJECT_NAME` automatically prefixes volumes for multi-instance isolation.
 - Database ports are **not exposed** to the host — only accessed via Docker internal DNS.
-- Web dashboard is behind `profiles: ["web"]` — only starts with `docker compose --profile web up -d`.
+- Web dashboard starts automatically with `docker compose up -d` (no profile needed). Its port is not exposed to the host — access via SSH tunnel to the container IP (see `docs/remote-view.md`).
 - Application logs bind-mounted to `./logs/bot/` and `./logs/web/` with `RotatingFileHandler` (5 x 10 MB).
 - Docker log rotation configured via `x-logging` YAML anchor (json-file driver, 5 x 10 MB).
 - Multi-instance: use `BOT_ENV_FILE=.env.teamX docker compose --env-file .env.teamX up -d` with unique `COMPOSE_PROJECT_NAME` per instance.
@@ -128,7 +128,7 @@ src/
 - **Alembic logging hijack**: Alembic's `fileConfig()` replaces the root logger. Fixed by passing `skip_logging_config=True` via config attributes when running programmatically.
 - **`--env-file` scope**: `docker compose --env-file .env.x` must be on every command (build, up, down, logs). Running `docker compose build && docker compose --env-file .env.x up` won't pass the env file to build.
 - **Linux bind mount permissions**: Neo4j (uid 7474) and Postgres (uid 999) can't write to host directories owned by other users. That's why databases use named volumes, not bind mounts.
-- **Port conflicts with multi-instance**: Database ports aren't exposed, so only `WEB_PORT` needs to differ between instances (and only when using `--profile web`).
+- **Port conflicts with multi-instance**: Neo4j ports are bound to `127.0.0.1`. For multiple instances, set unique `NEO4J_HTTP_PORT` and `NEO4J_BOLT_PORT` per instance.
 - **SharePoint SITE_IDS**: Site IDs contain commas (`hostname,siteGuid,webGuid`), so multiple site IDs use semicolons as delimiter.
 - **Gemini model availability**: Google periodically retires preview models. If extraction fails with 404, update the model name in config.
 
@@ -138,7 +138,7 @@ Required: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `ANTHROPIC_API_KEY`, `VOYAGE_API
 
 Recommended: `GOOGLE_API_KEY` (enables cheap Gemini models for intent/extraction)
 
-Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `DIGEST_PROJECT_CHANNELS`, `PR_NUDGE_DAY`, `PR_NUDGE_HOUR`, `PR_NUDGE_MINUTE`, `MONITOR_NEWS_CHANNEL`, `MONITOR_DEFAULT_INTERVAL_HOURS`, `COMPOSE_PROJECT_NAME`, `WEB_PORT`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`, `CONNECTOR_<NAME>_*`, `AZURE_DEVOPS_*`
+Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `DIGEST_PROJECT_CHANNELS`, `PR_NUDGE_DAY`, `PR_NUDGE_HOUR`, `PR_NUDGE_MINUTE`, `MONITOR_NEWS_CHANNEL`, `MONITOR_DEFAULT_INTERVAL_HOURS`, `COMPOSE_PROJECT_NAME`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`, `CONNECTOR_<NAME>_*`, `AZURE_DEVOPS_*`
 
 See `.env.example` for full reference.
 

@@ -173,7 +173,7 @@ That is all you need to edit. Everything else is self-contained:
 | Neo4j (knowledge graph) | `neo4j` container, ports 7474/7687 | docker-compose hardcodes `bolt://neo4j:7687` for the bot and web containers |
 | PostgreSQL (app data) | `postgres` container, port 5432 | docker-compose hardcodes `postgresql+asyncpg://kb:<DB_PASSWORD>@postgres:5432/knowledgebase` |
 | Bot | `bot` container | Connects to Slack via Socket Mode (outbound WebSocket, no inbound ports) |
-| Web dashboard *(optional)* | `web` container, port 8000 | Only starts with `--profile web` |
+| Web dashboard | `web` container, port 8000 | Starts automatically; access via SSH tunnel to container IP (see `docs/remote-view.md`) |
 
 You do **not** need to set `NEO4J_URI`, `DATABASE_URL`, or any host/port variables — docker-compose handles all internal networking automatically.
 
@@ -189,18 +189,12 @@ Docker Compose will:
 1. Pull the `neo4j:5-community` and `postgres:16` images.
 2. Build the KnowledgeBase application image.
 3. Start Neo4j and PostgreSQL, waiting for their health checks to pass.
-4. Start the `bot` (connects to Slack via Socket Mode).
-
-The web dashboard is **not started by default**. To include it:
-
-```bash
-docker compose --profile web up -d
-```
+4. Start the `bot` (connects to Slack via Socket Mode) and the `web` dashboard.
 
 If you use a custom env file:
 
 ```bash
-docker compose --env-file .env.myteam --profile web up -d
+docker compose --env-file .env.myteam up -d
 ```
 
 ### Watch the logs
@@ -229,9 +223,9 @@ bot-1  | INFO __main__: Slack bot is running (Socket Mode). Press Ctrl+C to stop
 
 ## Step 7 - Verify it works
 
-### 6.1 Check the web dashboard (if enabled)
+### 6.1 Check the web dashboard
 
-If you started with `--profile web`, open http://localhost:8000 in your browser. You should see the KnowledgeBase dashboard with 0 learnings and 0 entities.
+The web dashboard is accessible via SSH tunnel to the container IP (see [remote-view.md](remote-view.md)). You should see the KnowledgeBase dashboard with 0 learnings and 0 entities.
 
 ### 6.2 Check Neo4j browser (optional)
 
@@ -644,7 +638,7 @@ You can run separate KnowledgeBase stacks for different organizations on a singl
 | Neo4j browser port | `7474` | Two containers can't both bind to the same host port |
 | Neo4j bolt port | `7687` | Same reason |
 | PostgreSQL port | `5432` | Same reason |
-| Web dashboard port | `8000` | Same reason (only if `--profile web` is used) |
+| Web dashboard port | `8000` | Internal only — accessed via SSH tunnel to container IP |
 | Docker volumes | `neo4j_data`, `pg_data` | Compose prefixes with project name — only collides if the name is the same |
 | Docker network | auto-created | Same as volumes - scoped to project name |
 
@@ -667,7 +661,6 @@ VOYAGE_API_KEY=pa-...
 NEO4J_HTTP_PORT=7474
 NEO4J_BOLT_PORT=7687
 POSTGRES_PORT=5432
-WEB_PORT=8000
 ```
 
 **Instance 2** - `.env.globex`:
@@ -683,7 +676,6 @@ VOYAGE_API_KEY=pa-...
 NEO4J_HTTP_PORT=7475
 NEO4J_BOLT_PORT=7688
 POSTGRES_PORT=5433
-WEB_PORT=8001
 ```
 
 Start them:
@@ -691,8 +683,6 @@ Start them:
 docker compose --env-file .env.acme up -d
 docker compose --env-file .env.globex up -d
 
-# With web dashboard on one or both:
-docker compose --env-file .env.acme --profile web up -d
 ```
 
 Manage them independently:
@@ -719,7 +709,7 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | Slack says "This app can't be reached" | Ignore it - Socket Mode doesn't use HTTP. Check the bot logs; if you see "Slack bot is running" it's connected. |
 | Bot doesn't respond to @mentions | Verify the `app_mention` event subscription is enabled and the bot is invited to the channel. |
 | Bot doesn't respond to DMs | Verify **Messages Tab** is enabled in App Home settings and `message.im` is subscribed. |
-| Port already in use (multi-instance) | Set `NEO4J_HTTP_PORT`, `NEO4J_BOLT_PORT`, `POSTGRES_PORT`, `WEB_PORT` to unused ports in the second instance's `.env`. |
+| Port already in use (multi-instance) | Set `NEO4J_HTTP_PORT`, `NEO4J_BOLT_PORT`, `POSTGRES_PORT` to unused ports in the second instance's `.env`. |
 
 ---
 
@@ -745,7 +735,6 @@ Yes. The Anthropic and Voyage AI keys are stateless API keys - they don't store 
 | `NEO4J_HTTP_PORT` | No | `7474` | Host port for Neo4j browser |
 | `NEO4J_BOLT_PORT` | No | `7687` | Host port for Neo4j bolt |
 | `POSTGRES_PORT` | No | `5432` | Host port for PostgreSQL |
-| `WEB_PORT` | No | `8000` | Host port for web dashboard |
 | `INTENT_MODEL` | No | `gemini-2.5-flash` | Model for intent classification (Gemini — cheapest) |
 | `EXTRACTION_MODEL` | No | `gemini-2.5-flash` | Model for Graphiti entity extraction (Gemini — cheapest) |
 | `SYNTHESIS_MODEL` | No | `claude-sonnet-4-6` | Model for user-facing answer synthesis (Sonnet 4.6 — highest quality) |

@@ -13,7 +13,7 @@ This page is a quick reference for the Docker Compose stack internals.
 | `neo4j` | `neo4j:5-community` | 7474 (browser), 7687 (bolt) | Knowledge graph storage |
 | `postgres` | `postgres:16` | 5432 | Application data (learnings, query logs, config) |
 | `bot` | Built from `Dockerfile` | None (outbound WebSocket only) | Slack bot (Socket Mode) |
-| `web` | Built from `Dockerfile` | 8000 | FastAPI web dashboard *(opt-in via `--profile web`)* |
+| `web` | Built from `Dockerfile` | 8000 (internal only) | FastAPI web dashboard (starts automatically, access via SSH tunnel) |
 
 ## Internal networking
 
@@ -41,7 +41,7 @@ Log files are bind-mounted to the host:
 | Host path | Container path | Contains |
 |---|---|---|
 | `./logs/bot/` | `/app/logs` in bot | `bot.log` (rotating) |
-| `./logs/web/` | `/app/logs` in web | `bot.log` (rotating, only with `--profile web`) |
+| `./logs/web/` | `/app/logs` in web | `bot.log` (rotating) |
 
 ### Log rotation
 
@@ -75,11 +75,8 @@ docker compose up -d
 ## Common operations
 
 ```bash
-# Start bot + databases (default)
+# Start all services (bot + databases + web dashboard)
 docker compose up -d
-
-# Start bot + databases + web dashboard
-docker compose --profile web up -d
 
 # View logs
 docker compose logs -f bot
