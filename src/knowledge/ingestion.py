@@ -26,6 +26,12 @@ _INTER_EPISODE_DELAY = 3.0  # seconds
 # Graphiti handles 4-5K char episodes well; the LLM context window is 128K+.
 _CHUNK_THRESHOLD = 4000
 
+# When the user explicitly says "learn from <url>" pointing at DevOps/SharePoint,
+# they want the content preserved faithfully.  Use a much larger chunk size and
+# skip summarization so the graph captures the full detail.
+_PRECISE_SOURCES = {"azure_devops", "sharepoint"}
+_PRECISE_CHUNK_THRESHOLD = 10_000
+
 
 def _is_english(text: str) -> bool:
     """Detect if text is English using langdetect."""
@@ -118,7 +124,7 @@ async def summarize_for_extraction(text: str) -> str:
     return text
 
 
-def _split_into_chunks(text: str) -> list[str]:
+def _split_into_chunks(text: str, max_chunk: int = _CHUNK_THRESHOLD) -> list[str]:
     """Split long text into paragraph-sized chunks for better Graphiti extraction."""
     # Split on double newlines (paragraphs), numbered lists, or markdown headers
     import re
@@ -130,7 +136,7 @@ def _split_into_chunks(text: str) -> list[str]:
         block = block.strip()
         if not block:
             continue
-        if current_len + len(block) > _CHUNK_THRESHOLD and current:
+        if current_len + len(block) > max_chunk and current:
             chunks.append("\n\n".join(current))
             current = [block]
             current_len = len(block)
@@ -171,16 +177,25 @@ async def ingest_learning(
     # Translate non-English content before ingestion
     text = await _translate_to_english(text)
 
-    # Pre-summarize long content to reduce Graphiti extraction cost
-    extraction_text = await summarize_for_extraction(text)
+    # For explicit URL learnings from DevOps/SharePoint, the user intentionally
+    # chose this file — preserve full content.  For everything else, summarize
+    # to reduce extraction cost.
+    precise = source_type in _PRECISE_SOURCES and source_url
+    if precise:
+        logger.info("Precise source (%s) — skipping summarization, preserving full content", source_type)
+        extraction_text = text
+    else:
+        extraction_text = await summarize_for_extraction(text)
 
     # Prefix content with author attribution for graph provenance
     attributed_text = extraction_text
     if author_name:
         attributed_text = f"(Shared by {author_name}): {extraction_text}"
 
-    # Split long content into chunks for better graph extraction
-    chunks = _split_into_chunks(attributed_text) if len(attributed_text) > _CHUNK_THRESHOLD else [attributed_text]
+    # Split long content into chunks for better graph extraction.
+    # Precise sources get larger chunks to preserve more context per episode.
+    chunk_size = _PRECISE_CHUNK_THRESHOLD if precise else _CHUNK_THRESHOLD
+    chunks = _split_into_chunks(attributed_text, chunk_size) if len(attributed_text) > chunk_size else [attributed_text]
 
     if len(chunks) > 3:
         logger.warning(
