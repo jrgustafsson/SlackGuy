@@ -309,11 +309,11 @@ async def _fetch_devops_repo_binary(config, project, repo, path, ext) -> str:
 
 async def _fetch_sharepoint(url: str) -> tuple[str, str, str]:
     """Fetch a SharePoint document using the Graph API shares endpoint."""
-    from src.connectors.config import load_configs
+    from src.connectors import get_configs
     from src.connectors.parser import parse_document
 
     # Find a SharePoint connector config to authenticate with
-    configs = load_configs()
+    configs = get_configs()
     sp_config = next((c for c in configs if c.type == "sharepoint"), None)
     if not sp_config:
         logger.info("No SharePoint connector configured, falling back to plain HTTP fetch")
