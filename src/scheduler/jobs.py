@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -39,8 +40,10 @@ def _parse_project_channels() -> dict[str, str]:
 
 def start_scheduler() -> BackgroundScheduler:
     global _scheduler
-    scheduler = BackgroundScheduler()
+    tz = ZoneInfo(settings.bot_timezone)
+    scheduler = BackgroundScheduler(timezone=tz)
     _scheduler = scheduler
+    logger.info("Scheduler timezone: %s", tz)
 
     has_digest = False
 
@@ -60,6 +63,10 @@ def start_scheduler() -> BackgroundScheduler:
         has_digest = True
 
     project_channels = _parse_project_channels()
+    logger.info(
+        "Project channels parsed: %s (raw: %r)",
+        project_channels, settings.digest_project_channels[:80] if settings.digest_project_channels else "",
+    )
     if project_channels:
         scheduler.add_job(
             weekly_project_digests,
@@ -104,6 +111,7 @@ def weekly_digest():
 
 def pr_review_nudge():
     from src.async_loop import run_async
+    logger.info("PR review nudge job triggered by scheduler")
     try:
         run_async(_pr_review_nudge_async())
     except Exception:
