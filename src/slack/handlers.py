@@ -53,7 +53,7 @@ MEETING_PREP_RE = re.compile(
     re.IGNORECASE,
 )
 CREATE_DEVOPS_RE = re.compile(
-    r"^create\s+(task|bug|issue|user\s*story|feature)(?:\s+in\s+(\S+))?\s*:\s*(.+)$",
+    r"^(?:create|make|add|new|open|file|log|raise)\s+(?:an?\s+)?(?:new\s+)?(task|bug|issue|user\s*story|feature)(?:\s+in\s+(\S+))?\s*:\s*(.+)$",
     re.IGNORECASE | re.DOTALL,
 )
 

@@ -15,12 +15,15 @@ logger = logging.getLogger(__name__)
 COMMAND_DEFINITIONS: dict[str, dict] = {
     "CREATE_DEVOPS": {
         "patterns": [
-            r"^create\s+(task|bug|issue|user\s*story|feature)(\s+in\s+\S+)?\s*:",
+            r"^(?:create|make|add|new|open|file|log|raise)\s+(?:an?\s+)?(?:new\s+)?(task|bug|issue|user\s*story|feature)(\s+in\s+\S+)?\s*:",
         ],
         "description": "Create a work item (task, bug, etc.) in Azure DevOps",
         "examples": [
             "create task: Fix the login page",
             "create bug in Oxiom: Sensor timeout",
+            "make a task: Update docs",
+            "add a bug: Login broken",
+            "new task in Cloo: Refactor API",
         ],
     },
     "QUERY_DB": {
@@ -274,7 +277,7 @@ _COMMAND_KEYWORD_RE = re.compile(
     r"|learn\s+(from\s+)?(this\s+)?thread"
     r"|(learn|save|ingest|read)\s+(from\s+)?https?://"
     r"|export"
-    r"|create\s+(task|bug|issue|user\s*story|feature)"
+    r"|(?:create|make|add|new|open|file|log|raise)\s+(?:an?\s+)?(?:new\s+)?(?:task|bug|issue|user\s*story|feature)"
     r"|monit(?:or|ors|oring)\b"
     r"|(?:prep(?:are)?|meeting\s+prep)\s+(?:for\s+)?(?:the\s+)?(?:meeting|call)?"
     r")\b",
