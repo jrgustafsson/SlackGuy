@@ -47,6 +47,7 @@ pytest
 - **Per-project digests** — send separate briefings per project to different Slack channels via `DIGEST_PROJECT_CHANNELS`
 - **PR review nudges** — daily open PR reminders posted to project channels on weekdays (uses `DIGEST_PROJECT_CHANNELS`)
 - **Web monitoring** — monitor RSS feeds, Google News searches, and web pages for changes; auto-detect RSS feeds from HTML pages; LLM-scored relevance posts interesting items to a news channel and ingests everything into the knowledge base
+- **Scheduled tasks** — automate recurring checks against databases, URLs, or the knowledge base with conditional Slack alerts (e.g. "every 6h, check if IoT device count is stable")
 - **Private notes** — DM the bot for learnings only you can query
 - **Web dashboard** *(optional)* — browse, search, and manage knowledge from a browser
 
@@ -88,6 +89,17 @@ pytest
 | `@bot monitor remove <name>` | Remove a monitor |
 | `@bot monitor channel #channel` | Set the news posting channel |
 | `@bot monitor interval <name> <hours>` | Change check interval |
+| `@bot task add db <schedule>: <instruction>` | Schedule a recurring database check |
+| `@bot task add web <url> <schedule>: <instruction>` | Schedule a recurring URL check |
+| `@bot task add kb <schedule>: <instruction>` | Schedule a recurring knowledge base check |
+| `@bot task list` | Show all scheduled tasks |
+| `@bot task check <name>` | Run a task immediately |
+| `@bot task pause/resume <name>` | Pause or resume a task |
+| `@bot task remove <name>` | Remove a task |
+| `@bot task history <name>` | Show last 10 runs |
+| `@bot task update <name> schedule <sched>` | Change task schedule |
+| `@bot task update <name> channel #channel` | Change alert channel |
+| `@bot task update <name> instruction: <text>` | Change task instruction |
 | `@bot export` | Exports all learnings as JSON |
 | `@bot help` | Shows the help message |
 | DM the bot | Same as above, but learnings are private |

@@ -586,6 +586,170 @@ The Slack command takes precedence over the `MONITOR_NEWS_CHANNEL` env var.
 
 Items posted to the news channel include category emoji, title with link, summary, source feed, and date. Ingested items are searchable through regular bot questions with `:satellite_antenna:` source badges.
 
+## Scheduled Tasks
+
+Automate recurring checks against databases, URLs, or the knowledge base. The bot gathers data, analyzes it with an LLM, and posts alerts to Slack only when something noteworthy is found.
+
+### Adding tasks
+
+Three task types are available: `db` (query external databases), `web` (fetch URL content), and `kb` (search the knowledge base).
+
+```
+User: @KnowledgeBot task add db every 6h: check if IoT device count is stable compared to 24h ago -> #iot-monitoring
+Bot: :clock1: Task added: `db-check-if-iot-device`
+     Type: db | Schedule: every 6h
+     Instruction: check if IoT device count is stable compared to 24h ago
+     Channel: #iot-monitoring
+     First run will start shortly.
+
+User: @KnowledgeBot task add db fleet_db daily 09:00: summarize yesterday's error rates by category -> #ops-daily
+Bot: :clock1: Task added: `db-summarize-yesterdays-error-rates`
+     Type: db | Schedule: daily at 09:00
+     Instruction: summarize yesterday's error rates by category
+     Database: fleet_db
+     Channel: #ops-daily
+     First run will start shortly.
+
+User: @KnowledgeBot task add web https://meteo.site/latest every 1h: alert if temperature is above 35C or below -10C -> #weather
+Bot: :clock1: Task added: `web-alert-if-temperature-is`
+     Type: web | Schedule: every 1h
+     Instruction: alert if temperature is above 35C or below -10C
+     URL: https://meteo.site/latest
+     Channel: #weather
+     First run will start shortly.
+
+User: @KnowledgeBot task add kb weekdays 08:00: any new security-related learnings since yesterday? -> #security
+Bot: :clock1: Task added: `kb-any-new-security-related`
+     Type: kb | Schedule: weekdays at 08:00
+     Instruction: any new security-related learnings since yesterday?
+     Channel: #security
+     First run will start shortly.
+```
+
+**Schedule formats:**
+- `every 5m` / `every 6h` / `every 2d` — interval triggers
+- `daily` / `daily 09:00` / `daily at 14:30` — cron, defaults to 09:00
+- `weekdays` / `weekdays 14:00` / `weekdays at 08:00` — cron, mon-fri, defaults to 09:00
+- `cron 0 */6 * * *` — raw cron expression (minute hour day month day_of_week)
+
+**Channel targeting:** Append `-> #channel` to any `task add` command to post alerts to a specific channel. If omitted, alerts go to the channel where the command was issued.
+
+### Listing tasks
+
+```
+User: @KnowledgeBot task list
+Bot: Scheduled Tasks (3)
+
+     db-check-if-iot-device — db :large_green_circle: Active
+     Schedule: every 6h
+     Instruction: check if IoT device count is stable compared to 24h ago
+     Channel: #iot-monitoring
+
+     web-alert-if-temperature-is — web :large_green_circle: Active
+     Schedule: every 1h
+     Instruction: alert if temperature is above 35C or below -10C
+     URL: https://meteo.site/latest
+     Channel: #weather
+
+     kb-any-new-security-related — kb :pause_button: Paused
+     Schedule: weekdays at 08:00
+     Instruction: any new security-related learnings since yesterday?
+     Channel: #security
+```
+
+### Running a task immediately
+
+Use `task check` to trigger a task right now and see the results inline (always reports, even if nothing noteworthy):
+
+```
+User: @KnowledgeBot task check db-check-if-iot-device
+Bot: :hourglass_flowing_sand: Running `db-check-if-iot-device`...
+Bot: :bell: Task `db-check-if-iot-device` — Device count dropped 15% in the last 24h (from 1,204 to 1,023)
+     Alert posted to #iot-monitoring
+```
+
+If the task finds nothing noteworthy:
+```
+User: @KnowledgeBot task check db-check-if-iot-device
+Bot: :hourglass_flowing_sand: Running `db-check-if-iot-device`...
+Bot: :white_check_mark: Task `db-check-if-iot-device` — Device count is stable at 1,204 (±0.3% over 24h)
+```
+
+### What alerts look like
+
+When a scheduled task detects something noteworthy, it posts to the configured channel:
+
+```
+Bot (in #iot-monitoring):
+     :warning: Scheduled Task: db-check-if-iot-device
+     Device count dropped 15% in the last 24h (from 1,204 to 1,023).
+     181 devices went offline, concentrated in the EU-West region.
+
+     Type: db | Schedule: every 6h
+```
+
+Severity levels determine the emoji: `:information_source:` (info), `:warning:` (warning), `:rotating_light:` (critical).
+
+### Viewing run history
+
+```
+User: @KnowledgeBot task history db-check-if-iot-device
+Bot: :clock1: Task `db-check-if-iot-device` — Last 5 run(s):
+     :white_check_mark: 2026-03-12 18:00 — success :bell: — Device count dropped 15%
+     :white_check_mark: 2026-03-12 12:00 — success — Device count stable
+     :white_check_mark: 2026-03-12 06:00 — success — Device count stable
+     :x: 2026-03-12 00:00 — error — Query timed out (10s)
+     :white_check_mark: 2026-03-11 18:00 — success — Device count stable
+```
+
+### Pausing and resuming
+
+```
+User: @KnowledgeBot task pause db-check-if-iot-device
+Bot: :pause_button: Task `db-check-if-iot-device` paused.
+
+User: @KnowledgeBot task resume db-check-if-iot-device
+Bot: :arrow_forward: Task `db-check-if-iot-device` resumed.
+```
+
+### Updating tasks
+
+Change schedule, channel, or instruction without recreating the task:
+
+```
+User: @KnowledgeBot task update db-check-if-iot-device schedule every 3h
+Bot: :gear: Task `db-check-if-iot-device` schedule updated to: every 3h
+
+User: @KnowledgeBot task update db-check-if-iot-device channel #ops-critical
+Bot: :gear: Task `db-check-if-iot-device` channel updated to #ops-critical
+
+User: @KnowledgeBot task update db-check-if-iot-device instruction: check if IoT device count dropped more than 5% in the last 12h
+Bot: :gear: Task `db-check-if-iot-device` instruction updated: check if IoT device count dropped more than 5% in the last 12h
+```
+
+### Removing tasks
+
+```
+User: @KnowledgeBot task remove db-check-if-iot-device
+Bot: :wastebasket: Task `db-check-if-iot-device` removed.
+```
+
+### How it works
+
+1. **Gather** — Data is collected based on task type:
+   - `db`: Routes to the appropriate external database (explicit or auto-detected), generates SQL, executes query, formats results
+   - `web`: Fetches the URL via HTTP, strips HTML tags, truncates to ~8000 characters
+   - `kb`: Searches the Graphiti knowledge graph, formats matching facts
+2. **Analyze** — LLM (Gemini Flash) evaluates the data against the user's instruction and returns:
+   - `should_alert` (boolean) — whether the team should be notified
+   - `summary` — one-line description of the finding
+   - `severity` — info, warning, or critical
+   - `details` — optional additional context
+3. **Post** — If `should_alert` is true (or `task check` was used), posts a formatted alert to the target channel
+4. **Record** — Saves the run result to `task_runs` table (status, summary, tokens used). Runs older than 30 days are auto-cleaned.
+
+**Key design choice:** The LLM defaults to `should_alert: false` unless there's a clear, noteworthy signal. This prevents alert fatigue from routine/expected results.
+
 ## LLM Token Usage (Web Dashboard)
 
 View token consumption broken down by time period, operation, and model at `/analytics` on the web dashboard:

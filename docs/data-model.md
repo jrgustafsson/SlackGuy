@@ -96,9 +96,25 @@ Monitor configurations are stored in the `bot_config` table with key prefix `mon
 
 Indexed on `created_at` and `operation`.
 
+### task_runs
+| Column | Type | Description |
+|---|---|---|
+| id | UUID PK | Primary key |
+| task_name | VARCHAR(100) | References task config name |
+| ran_at | TIMESTAMPTZ | When the task ran |
+| status | VARCHAR(20) | 'success', 'error', or 'no_data' |
+| alerted | BOOLEAN | Whether an alert was posted to Slack |
+| summary | TEXT | LLM-generated summary of the run |
+| error_message | TEXT | Error details (if status='error') |
+| tokens_used | INT | LLM tokens consumed |
+
+Indexed on `task_name` and `ran_at`. Rows older than 30 days are auto-cleaned.
+
+Task configurations are stored in the `bot_config` table with key prefix `scheduled_task:` and JSON-serialized values.
+
 ### bot_config
 | Column | Type | Description |
 |---|---|---|
-| key | VARCHAR(100) PK | Config key (e.g. 'listen_channel:C123', 'monitor_feed:acme-news') |
+| key | VARCHAR(100) PK | Config key (e.g. 'listen_channel:C123', 'monitor_feed:acme-news', 'scheduled_task:my-task') |
 | value | TEXT | Config value |
 | updated_at | TIMESTAMPTZ | Last update |

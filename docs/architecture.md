@@ -24,8 +24,9 @@ Slack Bolt App (Socket Mode)
     |
     +-- Document sync (SharePoint, DevOps wikis — periodic via APScheduler)
     +-- Web monitors (RSS feeds, Google News, web pages — periodic via APScheduler)
+    +-- Scheduled tasks (DB/web/KB checks — periodic via APScheduler)
     +-- External DB connections (CRM, IoT, etc.)
-    +-- APScheduler (weekly digest, connector sync, wiki sync, monitor checks)
+    +-- APScheduler (weekly digest, connector sync, wiki sync, monitor checks, scheduled tasks)
     +-- FastAPI Web Dashboard
 ```
 
@@ -109,6 +110,16 @@ Models are configurable via env vars: `INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTH
 - **Scheduling**: APScheduler interval jobs per monitor, configurable check frequency
 - **robots.txt**: Respected for all non-search sources (cached per domain)
 
+### Scheduled Tasks (src/tasks/)
+- **Task types**: `db` (query external databases), `web` (fetch URL content), `kb` (search knowledge base)
+- **Schedule parsing**: Supports `every 5m/6h/2d`, `daily [at] HH:MM`, `weekdays [at] HH:MM`, raw `cron` expressions
+- **Pipeline**: gather data (per type) → LLM analysis (Gemini Flash) → conditional Slack alert → record to `task_runs` table
+- **LLM analysis**: Returns `should_alert`, `summary`, `severity` (info/warning/critical), and `details` — defaults to no alert unless there's a clear signal
+- **Config storage**: `BotConfig` table with `scheduled_task:` key prefix — managed entirely via Slack commands
+- **Scheduling**: APScheduler with both interval and cron triggers, staggered boot (5–35 min after startup)
+- **History**: Execution history stored in `task_runs` table, auto-cleaned after 30 days
+- **Error handling**: Failures are logged and recorded but don't post alerts (avoids spam); next run retries automatically
+
 ### Token Usage Tracking (src/llm/tracking.py, src/graph/client.py)
 - Every LLM call via `chat()`/`achat()` can be tagged with an `operation` name
 - Token counts (input, output, cached) are recorded to `token_usage` table per call
@@ -118,7 +129,7 @@ Models are configurable via env vars: `INTENT_MODEL`, `EXTRACTION_MODEL`, `SYNTH
 - Monitor pipeline logs per-article token costs with Graphiti estimates
 - Web dashboard shows aggregated stats by period, operation, and model
 
-Direct operations: `intent`, `query_synthesis`, `relationship_query`, `catchup`, `db_synthesis`, `translation`, `followup`, `action_points`, `meeting_prep`, `monitor_score`, `sql_gen`, `devops_synthesis`, `digest`, `goal_summary`
+Direct operations: `intent`, `query_synthesis`, `relationship_query`, `catchup`, `db_synthesis`, `translation`, `followup`, `action_points`, `meeting_prep`, `monitor_score`, `task_analysis`, `sql_gen`, `devops_synthesis`, `digest`, `goal_summary`
 
 Graphiti operations: `graphiti:slack`, `graphiti:sharepoint`, `graphiti:azure_devops`, `graphiti:web_monitor`
 
