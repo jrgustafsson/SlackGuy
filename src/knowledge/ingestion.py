@@ -18,8 +18,11 @@ from src.llm.prompts import (
 
 logger = logging.getLogger(__name__)
 
-# Delay between consecutive add_episode calls to let API rate limits settle
-_INTER_EPISODE_DELAY = 3.0  # seconds
+# Delay between consecutive add_episode calls to let API rate limits settle.
+# Each episode triggers many parallel LLM calls inside Graphiti, so this
+# needs to be generous — especially for large documents with many chunks.
+_INTER_EPISODE_DELAY = 5.0  # seconds (base delay)
+_LARGE_DOC_EPISODE_DELAY = 12.0  # seconds for documents with >5 chunks
 
 # Episodes longer than this are split into paragraphs for better extraction.
 # Larger chunks = fewer episodes = fewer LLM calls per document.
@@ -206,10 +209,13 @@ async def ingest_learning(
     # Use the source_type as the Graphiti episode source for proper provenance
     episode_source = source_type or "slack"
 
+    # Use longer delays for large documents to avoid sustained Gemini overload
+    inter_delay = _LARGE_DOC_EPISODE_DELAY if len(chunks) > 5 else _INTER_EPISODE_DELAY
+
     episode_ids = []
     for chunk in chunks:
         if episode_ids:
-            await asyncio.sleep(_INTER_EPISODE_DELAY)
+            await asyncio.sleep(inter_delay)
         ep_id = await add_episode(
             content=chunk,
             source=episode_source,

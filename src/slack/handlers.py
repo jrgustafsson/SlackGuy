@@ -342,6 +342,10 @@ def _handle_message(event: dict, say, client, scope: str):
             from src.monitors.handler import handle_monitor
             handle_monitor(text, user_id, channel_id, say, thread_ts)
 
+        elif intent == "COMMAND:SCHEDULED_TASK":
+            from src.tasks.handler import handle_task
+            handle_task(text, user_id, channel_id, say, thread_ts)
+
         elif intent == "COMMAND:QUERY_DB":
             handled = _try_db_question(text, user_id, channel_id, say, thread_ts)
             if not handled:
@@ -828,13 +832,15 @@ def _handle_pr_status(text, say, thread_ts):
     say(text=":mag: Checking open pull requests...", thread_ts=thread_ts)
 
     # Parse optional project filter from text
+    # Strip leading verbs + PR keywords to isolate the project name
     project_filter = re.sub(
-        r"^(open\s+prs?|pr\s+status|pr\s+nudge|pending\s+prs?|prs?\s+to\s+review)\s*",
+        r"^(?:show|list|get|check)?\s*(?:open|pending|active|all)?\s*"
+        r"(?:pull\s+requests?|prs?)\s*(?:status|nudge|review|to\s+review|for\s+review)?\s*",
         "", text, flags=re.IGNORECASE,
     ).strip()
-    # Strip filler words: "in apto project" → "apto"
+    # Strip filler words: "in the apto project" → "apto"
     project_filter = re.sub(
-        r"^(in|for)\s+", "", project_filter, flags=re.IGNORECASE,
+        r"^(in|for)\s+(the\s+)?", "", project_filter, flags=re.IGNORECASE,
     ).strip()
     project_filter = re.sub(
         r"\s+(project|repo|repository)$", "", project_filter, flags=re.IGNORECASE,
@@ -1461,7 +1467,9 @@ _PASSIVE_FOLLOWUP_MIN_LENGTH = 300
 def _handle_passive_listen(event: dict, client=None):
     """Silently ingest channel messages when passive listening is enabled."""
     # Skip bot messages and subtypes (edits, joins, etc.)
-    if event.get("bot_id") or event.get("subtype"):
+    # Allow file_share through — users share images/files with text we want to capture.
+    subtype = event.get("subtype")
+    if event.get("bot_id") or (subtype and subtype != "file_share"):
         return
 
     channel_id = event.get("channel", "")
@@ -1476,6 +1484,15 @@ def _handle_passive_listen(event: dict, client=None):
     text = event.get("text", "").strip()
     user_id = event.get("user", "")
     msg_ts = event.get("ts")
+
+    # For file_share messages with no text, build a description from attached files
+    if not text and event.get("files"):
+        file_descs = []
+        for f in event["files"]:
+            name = f.get("name") or f.get("title") or "file"
+            comment = f.get("initial_comment", {}).get("comment", "")
+            file_descs.append(f"[Shared file: {name}]" + (f" {comment}" if comment else ""))
+        text = " ".join(file_descs)
 
     if not text or not user_id:
         return

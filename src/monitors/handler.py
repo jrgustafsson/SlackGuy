@@ -26,9 +26,9 @@ _ADD_SEARCH_RE = re.compile(
 )
 # Parse: monitor add <url> [keywords] [every Nh]
 # Also accepts legacy explicit type: monitor add rss/page <url> ...
-# The [^\s|] excludes pipe from URL to handle Slack's <url|display> format.
+# Handles Slack URL formats: plain URL, <URL>, and <URL|display_text>.
 _ADD_URL_RE = re.compile(
-    rf"^{_M}\s+add\s+(?:rss|page\s+)?<?([^\s|]+?)>?"
+    rf"^{_M}\s+add\s+(?:(?:rss|page)\s+)?<?([^\s|>]+)(?:\|[^>]*)?>?"
     r"(?:\s+(.+))?$",
     re.IGNORECASE,
 )

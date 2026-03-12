@@ -213,6 +213,17 @@ def main():
     else:
         logger.info("No web monitors configured")
 
+    # Load scheduled tasks from DB and schedule them
+    from src.tasks.config import load_all_tasks
+    from src.tasks.scheduler import schedule_tasks
+
+    task_configs = run_async(load_all_tasks())
+    if task_configs:
+        schedule_tasks(scheduler, task_configs)
+        logger.info("Scheduled tasks loaded: %d task(s)", len(task_configs))
+    else:
+        logger.info("No scheduled tasks configured")
+
     logger.info("Scheduler started.")
 
     run_async(_reload_reminders())

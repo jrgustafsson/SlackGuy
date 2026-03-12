@@ -121,9 +121,14 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
         ],
     },
     "LISTEN": {
-        "patterns": [r"^listen\s+here\b"],
+        "patterns": [
+            r"^listen\s+here\b",
+            r"^listen\s+(to\s+)?(this\s+)?channel\b",
+            r"^start\s+listening\b",
+            r"^listen$",
+        ],
         "description": "Enable passive listening in this channel",
-        "examples": ["listen here"],
+        "examples": ["listen here", "listen", "start listening", "listen to this channel"],
     },
     "STOP_LISTEN": {
         "patterns": [r"^stop\s+listening\b"],
@@ -156,10 +161,15 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
     },
     "PR_STATUS": {
         "patterns": [
-            r"^(open\s+prs?|pr\s+status|pr\s+nudge|pending\s+prs?|prs?\s+to\s+review)\b",
+            r"^(?:show\s+|list\s+|get\s+|check\s+)?(?:open\s+|pending\s+|active\s+)?prs?\b",
+            r"^(?:show\s+|list\s+|get\s+|check\s+)?pr\s+(?:status|nudge|review)\b",
+            r"^(?:show\s+|list\s+|get\s+|check\s+)?(?:pull\s+requests?|prs?)\s+(?:to\s+review|for\s+review|in\s+)\b",
         ],
         "description": "Show open pull requests across projects (like a PR nudge)",
-        "examples": ["open prs", "pr status", "pr nudge", "prs to review"],
+        "examples": [
+            "open prs", "pr status", "show open prs in Oxiom",
+            "prs to review", "show prs", "check prs in Cloo",
+        ],
     },
     "MONITOR": {
         "patterns": [
@@ -171,6 +181,19 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
             "monitor add https://example.com/news/",
             "monitor list",
             "monitor remove acme-news",
+        ],
+    },
+    "SCHEDULED_TASK": {
+        "patterns": [
+            r"^tasks?\s+(add|remove|delete|list|check|pause|resume|history|update|status)\b",
+            r"^tasks?\s*$",
+        ],
+        "description": "Manage scheduled automated tasks (add/remove/list/check/pause/resume/update)",
+        "examples": [
+            "task add db every 6h: check device count",
+            "task list",
+            "task check my-task",
+            "task remove my-task",
         ],
     },
 }
@@ -272,13 +295,14 @@ _COMMAND_KEYWORD_RE = re.compile(
     r"|digest|briefing|weekly\s+(summary|briefing|digest)"
     r"|action\s*(?:points?|items?)|actions\b|extract\s+actions?"
     r"|catch\s*(me\s+)?up"
-    r"|listen\s+here|stop\s+listening"
+    r"|listen(\s+here|\s+(to\s+)?(this\s+)?channel)?|start\s+listening|stop\s+listening"
     r"|remind\s+me"
     r"|learn\s+(from\s+)?(this\s+)?thread"
     r"|(learn|save|ingest|read)\s+(from\s+)?https?://"
     r"|export"
     r"|(?:create|make|add|new|open|file|log|raise)\s+(?:an?\s+)?(?:new\s+)?(?:task|bug|issue|user\s*story|feature)"
     r"|monit(?:or|ors|oring)\b"
+    r"|tasks?\s+(add|remove|delete|list|check|pause|resume|history|update|status)\b"
     r"|(?:prep(?:are)?|meeting\s+prep)\s+(?:for\s+)?(?:the\s+)?(?:meeting|call)?"
     r")\b",
     re.IGNORECASE,

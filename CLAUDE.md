@@ -16,7 +16,7 @@ Slack-based team knowledge bot for CRM and Tech/IoT use cases. Team members @men
 | Document sync | SharePoint (Microsoft Graph API), Azure DevOps wikis |
 | Web monitoring | RSS/Atom feeds, Google News RSS, web page change detection (`feedparser`) |
 | Web dashboard | FastAPI + Jinja2 + HTMX (optional, behind Docker profile `web`) |
-| Scheduler | APScheduler (weekly digest, connector sync, wiki sync, monitor checks) |
+| Scheduler | APScheduler (weekly digest, connector sync, wiki sync, monitor checks, scheduled tasks) |
 | Deployment | Docker Compose (neo4j + postgres + bot + optional web) |
 
 ## Project Structure
@@ -42,6 +42,12 @@ src/
     meeting_prep.py    # Meeting prep briefing from all data sources
     url_learning.py    # Fetch and ingest content from URLs (web, SharePoint, DevOps)
     reminders.py       # Timed reminders (parsing, scheduling, delivery)
+  tasks/
+    config.py          # TaskConfig dataclass, BotConfig CRUD (prefix 'scheduled_task:')
+    parser.py          # Parse schedule strings -> APScheduler trigger params
+    pipeline.py        # Execute task: gather data -> LLM analyze -> conditional post -> record
+    scheduler.py       # APScheduler integration (interval + cron triggers)
+    handler.py         # Slack command handler (add/list/check/pause/resume/remove/update)
   monitors/
     config.py          # MonitorConfig dataclass, BotConfig CRUD (save/load/delete)
     discovery.py       # Auto-detect URL type (RSS vs HTML) and discover RSS feeds from pages
@@ -111,7 +117,8 @@ src/
 - **PR review nudges**: Daily open PR reminders posted to project channels. Uses `DIGEST_PROJECT_CHANNELS` mapping to route nudges to the correct Slack channel per project. Configurable via `PR_NUDGE_DAY` (default `mon-fri`), `PR_NUDGE_HOUR`/`PR_NUDGE_MINUTE`. Excludes drafts and PRs younger than `PR_NUDGE_MIN_AGE_HOURS` (default 48h).
 - **Goal/Epic tracking**: `goal progress` discovers current iterations across all teams in each project (supports multiple sprint boards), fetches sprint items, walks up parent chains to find ancestor Epics, counts completion, and links merged PRs. No local DB table — Azure DevOps is the source of truth. Also included in weekly digests.
 - **Web monitoring**: Competitive intelligence via RSS feeds, Google News RSS searches, and web page change detection. `monitor add <url>` auto-detects whether a URL is an RSS feed or a web page; for web pages it also parses `<link>` tags to discover and add RSS feeds automatically. `monitor add search <keywords>` monitors Google News. Managed via Slack commands (`monitor add/remove/list/check/pause/resume`). Pipeline: fetch items → deduplicate via `monitor_items` table → LLM relevance scoring (Gemini Flash) → ingest as learning (score ≥ 0.3) → post to news channel (score ≥ 0.6). Monitor configs stored in `BotConfig` table with `monitor_feed:` prefix. News channel set via `MONITOR_NEWS_CHANNEL` env var or `monitor channel #channel` Slack command (BotConfig overrides env var). Respects `robots.txt`, uses browser User-Agent. Source provenance preserved: `source_type="web_monitor"`, `source_url` = article URL, `author_name` = feed/publication name.
-- **Token usage tracking**: Every `chat()`/`achat()` call can be tagged with `operation=` to record token counts (input, output, cached) in the `token_usage` PostgreSQL table. `LLMResponse(str)` subclass carries metadata transparently — all existing call sites work unchanged. Graphiti's internal LLM calls (entity extraction, dedup, edge creation) are also tracked via `token_tracker.get_total_usage()` delta snapshots around each `add_episode()`, recorded as `graphiti:<source>` operations. Tracked operations: `intent`, `query_synthesis`, `relationship_query`, `catchup`, `db_synthesis`, `translation`, `followup`, `action_points`, `meeting_prep`, `monitor_score`, `sql_gen`, `devops_synthesis`, `digest`, `goal_summary`, `graphiti:slack`, `graphiti:sharepoint`, `graphiti:azure_devops`, `graphiti:web_monitor`. Cost warnings logged when individual calls exceed 5000 total tokens, when ingestions split into >3 chunks, or when monitors have >10 new items. Web dashboard (`/analytics`) shows aggregate stats by period, operation, and model.
+- **Scheduled tasks**: Recurring automated checks via `task add db/web/kb <schedule>: <instruction> [-> #channel]`. Three task types: `db` (query external databases), `web` (fetch URL content), `kb` (search knowledge base). Each run gathers data, sends it through LLM analysis (Gemini Flash, `task_analysis` operation), and conditionally posts alerts to Slack based on `should_alert` from the LLM. Supports interval (`every 5m/6h/2d`) and cron (`daily 09:00`, `weekdays 14:00`, `cron ...`) schedules. Task configs stored in `BotConfig` with `scheduled_task:` prefix. Execution history in `task_runs` table (auto-cleaned after 30 days). Commands: `task add/list/check/pause/resume/remove/history`, `task update <name> schedule/channel/instruction`. Staggered boot (5-35 min after startup).
+- **Token usage tracking**: Every `chat()`/`achat()` call can be tagged with `operation=` to record token counts (input, output, cached) in the `token_usage` PostgreSQL table. `LLMResponse(str)` subclass carries metadata transparently — all existing call sites work unchanged. Graphiti's internal LLM calls (entity extraction, dedup, edge creation) are also tracked via `token_tracker.get_total_usage()` delta snapshots around each `add_episode()`, recorded as `graphiti:<source>` operations. Tracked operations: `intent`, `query_synthesis`, `relationship_query`, `catchup`, `db_synthesis`, `translation`, `followup`, `action_points`, `meeting_prep`, `monitor_score`, `sql_gen`, `devops_synthesis`, `digest`, `goal_summary`, `task_analysis`, `graphiti:slack`, `graphiti:sharepoint`, `graphiti:azure_devops`, `graphiti:web_monitor`. Cost warnings logged when individual calls exceed 5000 total tokens, when ingestions split into >3 chunks, or when monitors have >10 new items. Web dashboard (`/analytics`) shows aggregate stats by period, operation, and model.
 
 ## Docker Compose
 

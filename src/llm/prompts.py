@@ -240,6 +240,9 @@ Rules:
 - IMPORTANT: For camelCase column names (e.g. organizationId, trackerId, isActivated), you MUST double-quote them in SQL: "organizationId", "trackerId". PostgreSQL lowercases unquoted identifiers.
 - IMPORTANT: Never use json/jsonb columns in GROUP BY, DISTINCT, or COUNT(DISTINCT). PostgreSQL has no equality operator for json. Either cast to text (e.g. status_json::text) or exclude them from GROUP BY.
 - IMPORTANT: When filtering by name, nickname, or any user-facing text column, ALWAYS use ILIKE with wildcards for fuzzy matching (e.g. WHERE nickname ILIKE '%axel%'), never exact equality. Users use informal/partial names.
+- IMPORTANT: When using JOINs, ALWAYS qualify every column reference with its table alias (e.g. d."trackerId", NOT just "trackerId"). Unqualified columns cause ambiguous column errors.
+- IMPORTANT: Every table alias used in SELECT must exist in FROM or JOIN. Double-check that SELECT aliases match FROM/JOIN aliases before returning the query. For example, do NOT write `t."trackerId"` in SELECT if the FROM clause uses `d` as the alias.
+- Prefer simple, flat queries. Avoid complex subqueries with JOINs on the outer query — they often cause ambiguous columns and timeouts. For summary queries, use separate simple queries or CTEs instead.
 - Return ONLY the SQL query, no explanation. Wrap it in ```sql ... ``` markers."""
 
 SQL_GENERATION_PROMPT = """Database: {db_description}
@@ -322,6 +325,27 @@ Rules:
 
 Document:
 {text}"""
+
+TASK_ANALYSIS_SYSTEM = """You analyze data from a scheduled automated check and decide whether to alert the team.
+Default to should_alert: false unless there is a clear, noteworthy signal.
+Return a SINGLE LINE of compact JSON with these exact keys:
+{{"should_alert": false, "summary": "Brief one-line summary.", "severity": "info", "details": ""}}
+
+- should_alert: true only when the data shows something the team should know about.
+  Routine/expected results should NOT trigger alerts.
+- summary: one sentence describing the finding (max 150 chars)
+- severity: "info", "warning", or "critical"
+  info = FYI, no action needed. warning = needs attention. critical = immediate action required.
+- details: optional additional context (max 500 chars), empty string if not needed.
+
+Output ONLY the JSON object on a single line. No markdown, no explanation, no code fences."""
+
+TASK_ANALYSIS_PROMPT = """Task instruction: {instruction}
+
+Data gathered:
+{data}
+
+Analyze this data against the task instruction. JSON:"""
 
 TRANSLATE_SYSTEM = """You are a translator. Translate the provided text to English.
 If the text is already in English, return it exactly as-is.

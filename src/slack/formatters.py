@@ -304,6 +304,22 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
+                    "*:clock1: Scheduled Tasks*\n"
+                    "Automate recurring checks with alerts:\n"
+                    f"• `{mention} task add db every 6h: check if device count is stable -> #monitoring`\n"
+                    f"• `{mention} task add web https://site.com every 1h: alert if temp > 35C -> #alerts`\n"
+                    f"• `{mention} task add kb weekdays 08:00: new security learnings since yesterday?`\n"
+                    f"• `{mention} task list` / `{mention} task check <name>`\n"
+                    f"• `{mention} task pause/resume/remove <name>`\n"
+                    f"• `{mention} task history <name>` — last 10 runs\n"
+                ),
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
                     "*:bar_chart: Stats, Export & Briefing*\n"
                     f"• `{mention} stats` — total, weekly, and your personal count\n"
                     f"• `{mention} sources` — recently synced documents (SharePoint, Wiki, etc.)\n"
@@ -576,6 +592,36 @@ def monitor_list_blocks(monitors) -> list[dict]:
             thresholds.append(f"ingest={m.ingest_threshold:.2f}")
         if thresholds:
             text += f"\nThresholds: {', '.join(thresholds)}"
+        blocks.append({
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": text},
+        })
+
+    return blocks
+
+
+def task_list_blocks(tasks) -> list[dict]:
+    """Format task list as Block Kit blocks."""
+    blocks: list[dict] = [
+        {
+            "type": "header",
+            "text": {"type": "plain_text", "text": f"Scheduled Tasks ({len(tasks)})"},
+        },
+    ]
+
+    for t in tasks:
+        status = ":pause_button: Paused" if t.is_paused else ":large_green_circle: Active"
+        text = (
+            f"*{t.name}* — {t.task_type} {status}\n"
+            f"Schedule: {t.schedule_raw}\n"
+            f"Instruction: _{t.instruction}_"
+        )
+        if t.url:
+            url_display = t.url if len(t.url) <= 60 else t.url[:57] + "..."
+            text += f"\nURL: {url_display}"
+        if t.db_name:
+            text += f"\nDatabase: {t.db_name}"
+        text += f"\nChannel: <#{t.target_channel}>"
         blocks.append({
             "type": "section",
             "text": {"type": "mrkdwn", "text": text},

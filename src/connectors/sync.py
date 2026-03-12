@@ -17,9 +17,21 @@ from src.knowledge.ingestion import _split_into_chunks, _scope_to_group_id, summ
 logger = logging.getLogger(__name__)
 
 def _is_transient(e: Exception) -> bool:
-    """Check if an error is transient (rate limit, 503) and worth retrying."""
-    err = str(e).lower()
-    return "rate" in err or "429" in str(e) or "503" in str(e) or "unavailable" in err
+    """Check if an error (or its cause chain) is transient and worth retrying.
+
+    Graphiti's Gemini client wraps 503 errors into bare ``Exception``, so we
+    must walk the ``__cause__`` chain to find the original ServerError.
+    """
+    current: BaseException | None = e
+    while current is not None:
+        err = str(current).lower()
+        if "rate" in err or "429" in str(current) or "503" in str(current) or "unavailable" in err:
+            return True
+        type_name = type(current).__name__.lower()
+        if "servererror" in type_name or "ratelimit" in type_name:
+            return True
+        current = getattr(current, "__cause__", None) or getattr(current, "__context__", None)
+    return False
 
 
 # Delay between episode ingestions (chunks within a document).

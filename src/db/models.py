@@ -159,3 +159,26 @@ class MonitorItem(Base):
         Index("idx_monitor_items_name_extid", "monitor_name", "external_id", unique=True),
         Index("idx_monitor_items_monitor", "monitor_name"),
     )
+
+
+class TaskRun(Base):
+    __tablename__ = "task_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    task_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    ran_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+    status: Mapped[str | None] = mapped_column(String(20))
+    alerted: Mapped[bool] = mapped_column(Boolean, default=False)
+    summary: Mapped[str | None] = mapped_column(Text)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    tokens_used: Mapped[int] = mapped_column(Integer, default=0)
+
+    __table_args__ = (
+        Index("idx_task_runs_name", "task_name"),
+        Index("idx_task_runs_ran_at", "ran_at"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<TaskRun {self.task_name} {self.status} at {self.ran_at}>"
