@@ -23,8 +23,9 @@ _ADD_DB_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 # Parse: task add web <url> <schedule>: <instruction> [-> #channel]
+# Handles Slack URL formats: plain URL, <URL>, and <URL|display_text>.
 _ADD_WEB_RE = re.compile(
-    r"^tasks?\s+add\s+web\s+<?([^\s|>]+)>?\s+((?:every|daily|weekdays|cron)\s+[^:]+):\s*(.+)$",
+    r"^tasks?\s+add\s+web\s+<?([^\s|>]+)(?:\|[^>]*)?>?\s+((?:every|daily|weekdays|cron)\s+[^:]+):\s*(.+)$",
     re.IGNORECASE | re.DOTALL,
 )
 # Parse: task add kb <schedule>: <instruction> [-> #channel]
