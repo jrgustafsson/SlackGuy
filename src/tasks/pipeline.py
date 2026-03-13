@@ -236,7 +236,7 @@ async def _analyze(instruction: str, data: str) -> tuple[dict, int]:
         raw = await achat(
             prompt=prompt,
             system=TASK_ANALYSIS_SYSTEM,
-            model=settings.scoring_model,
+            model=settings.synthesis_model,
             max_tokens=1024,
             temperature=0.1,
             operation="task_analysis",
