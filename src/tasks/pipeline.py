@@ -32,28 +32,40 @@ class TaskRunResult:
 
 async def run_task(config: TaskConfig, slack_client=None) -> TaskRunResult:
     """Run a scheduled task end-to-end."""
-    logger.info("Running task '%s' (type=%s)", config.name, config.task_type)
+    logger.info(
+        "Running task '%s' (type=%s, channel=%s, always_report=%s, paused=%s)",
+        config.name, config.task_type, config.target_channel,
+        config.always_report, config.is_paused,
+    )
+    if config.url:
+        logger.info("Task '%s': url=%s", config.name, config.url)
+    if config.db_name:
+        logger.info("Task '%s': db_name=%s", config.name, config.db_name)
+    logger.info("Task '%s': instruction=%s", config.name, config.instruction[:200])
 
     # Step 1: Gather data
     try:
         data = await _gather_data(config)
     except Exception as e:
-        logger.warning("Task '%s': data gathering failed", config.name, exc_info=True)
+        logger.warning("Task '%s': data gathering failed: %s", config.name, e, exc_info=True)
         result = TaskRunResult(status="error", error_message=str(e)[:500])
         await _record_run(config.name, result)
         return result
 
     if not data:
-        logger.info("Task '%s': no data returned", config.name)
+        logger.info("Task '%s': no data returned from %s gather", config.name, config.task_type)
         result = TaskRunResult(status="no_data")
         await _record_run(config.name, result)
         return result
+
+    logger.info("Task '%s': gathered %d chars of data", config.name, len(data))
+    logger.debug("Task '%s': gathered data preview: %.500s", config.name, data)
 
     # Step 2: LLM analysis
     try:
         analysis, tokens = await _analyze(config.instruction, data)
     except Exception as e:
-        logger.warning("Task '%s': LLM analysis failed", config.name, exc_info=True)
+        logger.warning("Task '%s': LLM analysis failed: %s", config.name, e, exc_info=True)
         result = TaskRunResult(status="error", error_message=str(e)[:500])
         await _record_run(config.name, result)
         return result
@@ -63,9 +75,23 @@ async def run_task(config: TaskConfig, slack_client=None) -> TaskRunResult:
     severity = analysis.get("severity", "info")
     details = analysis.get("details", "")
 
+    logger.info(
+        "Task '%s': analysis result — should_alert=%s, severity=%s, summary=%.200s",
+        config.name, should_alert, severity, summary,
+    )
+    if details:
+        logger.debug("Task '%s': analysis details: %.500s", config.name, details)
+
     # Step 3: Conditional post
     alerted = False
-    if (should_alert or config.always_report) and slack_client and config.target_channel:
+    will_post = (should_alert or config.always_report) and slack_client and config.target_channel
+    logger.info(
+        "Task '%s': alert decision — should_alert=%s, always_report=%s, "
+        "has_client=%s, has_channel=%s → will_post=%s",
+        config.name, should_alert, config.always_report,
+        slack_client is not None, bool(config.target_channel), will_post,
+    )
+    if will_post:
         alerted = await _post_alert(
             slack_client, config, summary, severity, details,
         )
@@ -79,6 +105,10 @@ async def run_task(config: TaskConfig, slack_client=None) -> TaskRunResult:
 
     # Step 4: Record
     await _record_run(config.name, result)
+    logger.info(
+        "Task '%s': completed — status=%s, alerted=%s, tokens=%d",
+        config.name, result.status, result.alerted, result.tokens_used,
+    )
     return result
 
 
@@ -106,6 +136,7 @@ async def _gather_db(config: TaskConfig) -> str | None:
 
     configs = get_ext_db_configs()
     if not configs:
+        logger.warning("Task '%s': no external DB configs found", config.name)
         return None
 
     # Find the target DB
@@ -119,10 +150,14 @@ async def _gather_db(config: TaskConfig) -> str | None:
                 break
         if not db_config:
             raise ValueError(f"Database '{config.db_name}' not found")
+        logger.info("Task '%s': using explicit DB '%s'", config.name, db_config.name)
     else:
         matched, question = route_question(config.instruction, configs)
         if matched:
             db_config = matched[0]
+            logger.info("Task '%s': auto-routed to DB '%s'", config.name, db_config.name)
+        else:
+            logger.warning("Task '%s': no DB matched for instruction", config.name)
 
     if not db_config:
         return None
@@ -130,10 +165,12 @@ async def _gather_db(config: TaskConfig) -> str | None:
     schema_ddl = await get_schema(db_config)
     if not schema_ddl:
         raise ValueError(f"Could not load schema for '{db_config.name}'")
+    logger.info("Task '%s': loaded schema for '%s' (%d chars)", config.name, db_config.name, len(schema_ddl))
 
     sql = await generate_sql(question, schema_ddl, db_config.description)
     if not sql:
         raise ValueError("LLM failed to generate SQL")
+    logger.info("Task '%s': generated SQL: %s", config.name, sql)
 
     try:
         sql = validate_and_fix(sql, max_rows=db_config.max_rows, exclude_tables=db_config.exclude_tables)
@@ -144,6 +181,7 @@ async def _gather_db(config: TaskConfig) -> str | None:
     if result.error:
         raise ValueError(f"Query error: {result.error}")
 
+    logger.info("Task '%s': query returned %d rows", config.name, result.row_count)
     formatted = result.format_for_llm()
     if result.row_count == 0:
         return None
@@ -156,8 +194,10 @@ async def _gather_web(config: TaskConfig) -> str | None:
     import httpx
 
     if not config.url:
+        logger.warning("Task '%s': web task has no URL configured", config.name)
         return None
 
+    logger.info("Task '%s': fetching URL %s", config.name, config.url)
     try:
         async with httpx.AsyncClient(
             follow_redirects=True, timeout=30.0,
@@ -169,6 +209,12 @@ async def _gather_web(config: TaskConfig) -> str | None:
     except Exception as e:
         raise ValueError(f"Failed to fetch {config.url}: {e}")
 
+    logger.info(
+        "Task '%s': HTTP %d, content-type=%s, raw size=%d chars",
+        config.name, resp.status_code,
+        resp.headers.get("content-type", "unknown"), len(content),
+    )
+
     # Strip HTML tags for basic text extraction
     import re
     text = re.sub(r"<script[^>]*>.*?</script>", "", content, flags=re.DOTALL | re.IGNORECASE)
@@ -177,7 +223,15 @@ async def _gather_web(config: TaskConfig) -> str | None:
     text = re.sub(r"\s+", " ", text).strip()
 
     if not text:
+        logger.warning("Task '%s': URL returned empty text after HTML stripping", config.name)
         return None
+
+    truncated = len(text) > _MAX_WEB_CONTENT
+    logger.info(
+        "Task '%s': extracted %d chars of text%s",
+        config.name, len(text), f" (truncated to {_MAX_WEB_CONTENT})" if truncated else "",
+    )
+    logger.debug("Task '%s': web text preview: %.300s", config.name, text)
 
     return text[:_MAX_WEB_CONTENT]
 
@@ -186,8 +240,10 @@ async def _gather_kb(config: TaskConfig) -> str | None:
     """Search knowledge base and return formatted context."""
     from src.graph.client import search as graphiti_search
 
+    logger.info("Task '%s': searching KB for: %.200s", config.name, config.instruction)
     results = await graphiti_search(config.instruction, num_results=10)
     if not results:
+        logger.info("Task '%s': KB search returned no results", config.name)
         return None
 
     lines = []
@@ -195,6 +251,7 @@ async def _gather_kb(config: TaskConfig) -> str | None:
         fact = getattr(r, "fact", None) or str(r)
         lines.append(f"- {fact}")
 
+    logger.info("Task '%s': KB search returned %d results", config.name, len(results))
     return "\n".join(lines)
 
 
@@ -228,7 +285,15 @@ def _extract_json(raw: str) -> dict | None:
 
 async def _analyze(instruction: str, data: str) -> tuple[dict, int]:
     """Use LLM to analyze gathered data against instruction."""
-    prompt = TASK_ANALYSIS_PROMPT.format(instruction=instruction, data=data[:6000])
+    data_truncated = data[:6000]
+    prompt = TASK_ANALYSIS_PROMPT.format(instruction=instruction, data=data_truncated)
+
+    logger.info(
+        "Task analysis: model=%s, instruction=%.200s, data_len=%d (truncated=%s)",
+        settings.scoring_model, instruction, len(data),
+        len(data) > 6000,
+    )
+    logger.debug("Task analysis prompt: %.1000s", prompt)
 
     fallback = {"should_alert": False, "summary": "Analysis inconclusive", "severity": "info", "details": ""}
 
@@ -236,16 +301,23 @@ async def _analyze(instruction: str, data: str) -> tuple[dict, int]:
         raw = await achat(
             prompt=prompt,
             system=TASK_ANALYSIS_SYSTEM,
-            model=settings.synthesis_model,
+            model=settings.scoring_model,
             max_tokens=1024,
             temperature=0.1,
             operation="task_analysis",
         )
         tokens = getattr(raw, "input_tokens", 0) + getattr(raw, "output_tokens", 0)
+        logger.info("Task analysis: LLM responded, %d tokens, raw_len=%d", tokens, len(raw))
+        logger.debug("Task analysis raw response: %.1000s", raw)
+
         result = _extract_json(raw)
         if result and "should_alert" in result:
+            logger.info(
+                "Task analysis: parsed OK — should_alert=%s, severity=%s",
+                result.get("should_alert"), result.get("severity"),
+            )
             return result, tokens
-        logger.warning("Task analysis: failed to parse JSON. Raw: %s", raw[:500])
+        logger.warning("Task analysis: failed to parse JSON from response. Raw: %s", raw[:500])
         return fallback, tokens
     except Exception:
         logger.warning("Task analysis LLM call failed", exc_info=True)

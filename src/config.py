@@ -75,7 +75,7 @@ class Settings(BaseSettings):
 
     # Web monitoring
     monitor_news_channel: str = ""
-    monitor_default_interval_hours: int = 3
+    monitor_default_interval_hours: int = 24
     monitor_context: str = ""
 
     # Document source connectors (SharePoint, etc.)

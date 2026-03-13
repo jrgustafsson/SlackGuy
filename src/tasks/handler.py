@@ -17,20 +17,24 @@ from src.tasks.parser import parse_schedule
 
 logger = logging.getLogger(__name__)
 
+# Schedule fragment: match schedule text, allowing HH:MM times (colon followed by digits)
+# before hitting the delimiter colon.  e.g. "weekdays 08:00" or "daily at 14:30".
+_SCHED = r"(?:every|daily|weekdays|cron)\s+[^:]+(?::\d{2})?"
+
 # Parse: task add db [db_name] <schedule>: <instruction> [-> #channel]
 _ADD_DB_RE = re.compile(
-    r"^tasks?\s+add\s+db\s+(?:(\w+)\s+)?((?:every|daily|weekdays|cron)\s+[^:]+):\s*(.+)$",
+    rf"^tasks?\s+add\s+db\s+(?:(\w+)\s+)?({_SCHED}):\s*(.+)$",
     re.IGNORECASE | re.DOTALL,
 )
 # Parse: task add web <url> <schedule>: <instruction> [-> #channel]
 # Handles Slack URL formats: plain URL, <URL>, and <URL|display_text>.
 _ADD_WEB_RE = re.compile(
-    r"^tasks?\s+add\s+web\s+<?([^\s|>]+)(?:\|[^>]*)?>?\s+((?:every|daily|weekdays|cron)\s+[^:]+):\s*(.+)$",
+    rf"^tasks?\s+add\s+web\s+<?([^\s|>]+)(?:\|[^>]*)?>?\s+({_SCHED}):\s*(.+)$",
     re.IGNORECASE | re.DOTALL,
 )
 # Parse: task add kb <schedule>: <instruction> [-> #channel]
 _ADD_KB_RE = re.compile(
-    r"^tasks?\s+add\s+kb\s+((?:every|daily|weekdays|cron)\s+[^:]+):\s*(.+)$",
+    rf"^tasks?\s+add\s+kb\s+({_SCHED}):\s*(.+)$",
     re.IGNORECASE | re.DOTALL,
 )
 # Parse: task <action> <name>

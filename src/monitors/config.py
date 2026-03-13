@@ -19,7 +19,7 @@ class MonitorConfig:
     type: str  # "rss" | "web_page" | "search"
     url: str
     keywords: list[str] = field(default_factory=list)
-    check_interval_hours: int = 3
+    check_interval_hours: int = 24
     target_channel: str = ""
     is_paused: bool = False
     created_by: str = ""
