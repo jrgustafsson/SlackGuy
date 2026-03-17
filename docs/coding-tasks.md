@@ -211,25 +211,44 @@ Claude Code runs as a subprocess. The bot's own environment contains secrets (Sl
 
 ### Tool restrictions
 
-Claude Code runs with `--allowedTools` that restrict what it can do:
+Claude Code runs with `--allowedTools` that control which tools it can use. The default profile includes test runners so Claude Code can verify its changes:
+
+**Default (with testing):**
+```
+Edit, Write, Bash(
+  git diff:*, git log:*, git status:*, git show:*,
+  npm test:*, npm run:*, npx:*,
+  python:*, python3:*, pytest:*, pip install:*,
+  node:*,
+  ls:*, cat:*, find:*, grep:*, head:*, tail:*, wc:*
+)
+```
+
+This lets Claude Code:
+- Edit and create files
+- Run git read commands
+- Run tests (`npm test`, `pytest`, `python -m unittest`, etc.)
+- Install test dependencies (`pip install`, `npm install` via npx)
+- Read files and navigate the repo (`ls`, `cat`, `grep`, etc.)
+
+**What it still cannot do:**
+- Run `curl`, `wget`, or any network tool — no data exfiltration
+- Run `env`, `printenv`, `set` — but this doesn't matter because secrets are already stripped from the environment (see above)
+- Use `WebFetch` or `Read` (Claude Code's built-in tools) — not in the allowlist
+- Run arbitrary binaries not in the allowlist
+
+**Restricted profile** (no test runners): If you don't want Claude Code running any commands beyond read-only git, set in `.env`:
 
 ```
-Edit, Write, Bash(git diff:*, git log:*, git status:*)
+CODING_ALLOWED_TOOLS=Edit,Write,Bash(git diff:*,git log:*,git status:*)
 ```
 
-| Tool | Can do | Cannot do |
-|---|---|---|
-| `Edit` | Edit files (any path the process can access) | — |
-| `Write` | Create/overwrite files | — |
-| `Bash` | `git diff`, `git log`, `git status` only | No `curl`, `cat`, `env`, `wget`, `ls /app`, etc. |
-| `Read` | **Not allowed** | Cannot read arbitrary files |
-| `WebFetch` | **Not allowed** | Cannot make HTTP requests |
+**Why test runners are safe with env stripping**: Even though `python` and `node` can do anything a shell can, the subprocess environment has been scrubbed of all secrets. Running `python -c "import os; print(os.environ)"` only shows `PATH`, `HOME`, `NODE_*` etc. — no tokens, no passwords, no API keys. The primary risk of test runners is network access (e.g. `python -c "import urllib..."`), but there are no secrets to exfiltrate.
 
 **Remaining risk**: `Edit` and `Write` can technically target files outside the worktree using absolute paths (e.g. `/app/src/main.py`). Mitigations:
 - The prompt explicitly instructs Claude Code to only modify files within the working directory.
-- Without `Read` or unrestricted `Bash`, Claude Code cannot discover what files exist outside the worktree.
-- Without `Bash(cat:*)`, `Bash(env:*)`, or `WebFetch`, there is no exfiltration channel.
 - All changes go through a draft PR that requires human review.
+- The bot restarts from the Docker image on redeploy, so container filesystem changes are not persistent (only mounted volumes: logs, repos, claude auth).
 
 ### Git safety
 

@@ -85,7 +85,7 @@ class Settings(BaseSettings):
     coding_repos_dir: str = "/app/repos"
     coding_default_timeout_minutes: int = 15
     coding_max_concurrent: int = 1
-    coding_allowed_tools: str = "Edit,Write,Bash(git diff:*,git log:*,git status:*)"
+    coding_allowed_tools: str = "Edit,Write,Bash(git diff:*,git log:*,git status:*,git show:*,npm test:*,npm run:*,npx:*,python:*,python3:*,pytest:*,pip install:*,node:*,ls:*,cat:*,find:*,grep:*,head:*,tail:*,wc:*)"
     # "max" = use Claude Code Max subscription (login via docker exec),
     # "api" = use ANTHROPIC_API_KEY from env
     coding_claude_auth: str = "max"
