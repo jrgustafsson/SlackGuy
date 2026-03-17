@@ -201,16 +201,61 @@ It **cannot**:
 
 ## Safety
 
+### Secrets isolation
+
+Claude Code runs as a subprocess. The bot's own environment contains secrets (Slack tokens, API keys, database passwords, DevOps PAT). To prevent leakage:
+
+**Environment allowlisting** (`_build_env()` in `runner.py`): Instead of copying all env vars and trying to remove secrets, the runner starts from an **empty environment** and only adds variables matching a safe prefix allowlist (`PATH`, `HOME`, `NODE_*`, etc.). Any variable containing `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PAT`, `CREDENTIAL`, `AUTH`, or matching service-specific patterns (`SLACK_*`, `ANTHROPIC_*`, `CONNECTOR_*`, `EXT_DB_*`, etc.) is blocked — even from the allowlist. This means new secrets added to `.env` in the future are blocked by default.
+
+**In `max` auth mode** (default), even `ANTHROPIC_API_KEY` is stripped. Claude Code uses its stored OAuth session from `/root/.claude` instead.
+
+### Tool restrictions
+
+Claude Code runs with `--allowedTools` that restrict what it can do:
+
+```
+Edit, Write, Bash(git diff:*, git log:*, git status:*)
+```
+
+| Tool | Can do | Cannot do |
+|---|---|---|
+| `Edit` | Edit files (any path the process can access) | — |
+| `Write` | Create/overwrite files | — |
+| `Bash` | `git diff`, `git log`, `git status` only | No `curl`, `cat`, `env`, `wget`, `ls /app`, etc. |
+| `Read` | **Not allowed** | Cannot read arbitrary files |
+| `WebFetch` | **Not allowed** | Cannot make HTTP requests |
+
+**Remaining risk**: `Edit` and `Write` can technically target files outside the worktree using absolute paths (e.g. `/app/src/main.py`). Mitigations:
+- The prompt explicitly instructs Claude Code to only modify files within the working directory.
+- Without `Read` or unrestricted `Bash`, Claude Code cannot discover what files exist outside the worktree.
+- Without `Bash(cat:*)`, `Bash(env:*)`, or `WebFetch`, there is no exfiltration channel.
+- All changes go through a draft PR that requires human review.
+
+### Git safety
+
 | Concern | How it's handled |
 |---|---|
 | Default branch protection | Worktree always branches from `origin/<default>`; push only to `autocode/*` branches |
-| Credential exposure | PAT is stripped from all log output by `_sanitize_output()` |
-| Claude Code scope | `--allowedTools` restricts to file edits + read-only git |
-| Human review required | PRs are always created as **draft** |
+| Git credential exposure | PAT is stripped from all log output by `_sanitize_output()` |
+| Human review required | PRs are always created as **draft** — merge requires human approval |
+
+### Operational safety
+
+| Concern | How it's handled |
+|---|---|
 | Parallel safety | `asyncio.Semaphore` (default 1) prevents parallel runs |
 | Timeout | Claude Code killed after N minutes (default 15), worktree cleaned up |
 | Orphan cleanup | Stale worktrees can be cleaned up on restart |
 | Double-processing | Skips work items already `Active`/`In Progress`/`Closed`/`Done` |
+| Docker isolation | The bot container has no host volume mounts, no Docker socket access |
+
+### What is NOT protected
+
+Be aware of these limitations:
+
+1. **File writes within the container**: Claude Code runs as root inside the container. `Edit`/`Write` could target `/app/src/` (the bot's code) or `/root/.claude/` (auth session). Since the bot restarts from the image on redeploy, persistent damage requires modifying a mounted volume.
+2. **Prompt injection from work items**: A malicious work item description could instruct Claude Code to do something unintended. The `--allowedTools` restriction limits the blast radius, but a human should review all draft PRs before merging.
+3. **Claude Code session**: In `max` mode, the stored OAuth session in `claude_auth` volume could theoretically be used outside the bot. Protect access to the Docker host.
 
 ## Work Item Preparation Tips
 

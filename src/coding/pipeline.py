@@ -324,6 +324,10 @@ def _build_prompt(wi_id: int, title: str, description: str) -> str:
         parts.append(f"\nDescription:\n{description}")
     parts.append(
         "\n\nInstructions:"
+        "\n- IMPORTANT: Only modify files within this repository working directory."
+        "\n  Do NOT access, read, or write any files outside this directory."
+        "\n  Do NOT attempt to read environment variables or configuration files"
+        "\n  from parent directories."
         "\n- Read the existing code to understand the codebase before making changes."
         "\n- Make the minimum changes needed to implement this work item."
         "\n- Follow existing code patterns and conventions."

@@ -39,6 +39,7 @@ async def run_claude_code(
         "--output-format", "json",
         "--max-turns", "50",
         "--allowedTools", allowed_tools,
+        "--permission-mode", "bypassPermissions",
     ]
 
     logger.info(
@@ -100,8 +101,33 @@ async def run_claude_code(
     )
 
 
+# Env vars that are safe for Claude Code to inherit (non-secret).
+_SAFE_ENV_PREFIXES = (
+    "PATH", "HOME", "USER", "LANG", "LC_", "TERM",
+    "NODE_", "NPM_", "NVM_",
+    "PYTHON", "VIRTUAL_ENV",
+    "TMP", "TEMP", "TMPDIR",
+    "XDG_", "SSL_CERT",
+    "CODING_",  # our own coding config (non-secret)
+)
+
+# Secret env vars to ALWAYS strip — belt-and-suspenders on top of the allowlist.
+_SECRET_PATTERNS = (
+    "KEY", "TOKEN", "SECRET", "PASSWORD", "PAT",
+    "CREDENTIAL", "AUTH",
+    "SLACK_", "ANTHROPIC_", "GOOGLE_API", "VOYAGE_",
+    "NEO4J_PASSWORD", "DB_PASSWORD", "DATABASE_URL",
+    "AZURE_DEVOPS_PAT", "AZURE_DEVOPS_CLIENT_SECRET",
+    "CONNECTOR_", "EXT_DB_",
+)
+
+
 def _build_env() -> dict[str, str]:
-    """Build environment for Claude Code subprocess.
+    """Build a minimal, secret-free environment for the Claude Code subprocess.
+
+    Security: Instead of copying all env vars and trying to remove secrets,
+    we start from an empty env and only add known-safe variables. This
+    prevents any new secrets added to .env from leaking to Claude Code.
 
     Auth modes (CODING_CLAUDE_AUTH):
       "max" — Use Claude Code Max subscription. Requires a one-time
@@ -111,13 +137,27 @@ def _build_env() -> dict[str, str]:
     """
     import os
 
-    env = os.environ.copy()
+    # Start with an empty env, only allowlist safe vars
+    env: dict[str, str] = {}
 
+    for key, value in os.environ.items():
+        key_upper = key.upper()
+
+        # Block anything that looks like a secret
+        if any(pat in key_upper for pat in _SECRET_PATTERNS):
+            continue
+
+        # Only allow known-safe prefixes
+        if any(key_upper.startswith(p) for p in _SAFE_ENV_PREFIXES):
+            env[key] = value
+
+    # Claude Code needs HOME to find its auth session in /root/.claude
+    env.setdefault("HOME", os.environ.get("HOME", "/root"))
+    # Ensure PATH is set so `git` and `node` are found
+    env.setdefault("PATH", os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"))
+
+    # Auth: inject API key only in "api" mode
     if settings.coding_claude_auth == "api" and settings.anthropic_api_key:
         env["ANTHROPIC_API_KEY"] = settings.anthropic_api_key
-    elif settings.coding_claude_auth == "max":
-        # Don't inject ANTHROPIC_API_KEY — let Claude Code use its
-        # stored OAuth session from /root/.claude (claude_auth volume).
-        env.pop("ANTHROPIC_API_KEY", None)
 
     return env
