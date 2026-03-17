@@ -346,6 +346,10 @@ def _handle_message(event: dict, say, client, scope: str):
             from src.tasks.handler import handle_task
             handle_task(text, user_id, channel_id, say, thread_ts)
 
+        elif intent == "COMMAND:CODING_TASK":
+            from src.coding.handler import handle_coding_task
+            handle_coding_task(text, user_id, channel_id, say, thread_ts)
+
         elif intent == "COMMAND:QUERY_DB":
             handled = _try_db_question(text, user_id, channel_id, say, thread_ts)
             if not handled:

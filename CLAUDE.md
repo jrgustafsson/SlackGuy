@@ -64,7 +64,7 @@ src/
     queries.py         # Custom graph queries
   db/
     database.py        # PostgreSQL connection + session factory
-    models.py          # SQLAlchemy models (Learning, QueryLog, Reminder, ConnectorDocument, BotConfig, MonitorItem)
+    models.py          # SQLAlchemy models (Learning, QueryLog, Reminder, ConnectorDocument, BotConfig, MonitorItem, CodingRun)
     migrations/        # Alembic migrations
   connectors/
     config.py          # Load connector configs from JSON + env vars
@@ -72,9 +72,16 @@ src/
     parser.py          # Document parsing (Word, PDF, Excel, PowerPoint, text)
     sync.py            # Sync orchestration with rate limiting
     scheduler.py       # APScheduler integration for periodic sync
+  coding/
+    config.py          # CodingTaskConfig dataclass, BotConfig CRUD (prefix 'coding_task:')
+    git_ops.py         # Clone, fetch, worktree create/remove, commit, push
+    runner.py          # Claude Code CLI subprocess with timeout/output capture
+    pipeline.py        # Full flow: find work items -> worktree -> claude code -> PR -> update WI
+    scheduler.py       # APScheduler integration for periodic polling
+    handler.py         # Slack command handler (add/list/run/pause/resume/remove/history/repos)
   devops/
     config.py          # Azure DevOps configuration + project aliases
-    client.py          # DevOps REST API client (queries, create work items)
+    client.py          # DevOps REST API client (queries, create/update work items, create PRs)
     queries.py         # Live queries (work items, PRs, pipelines) with person/project filtering
     handler.py         # DevOps question handler with LLM synthesis
     wiki_sync.py       # Periodic wiki page sync with change detection
@@ -118,11 +125,12 @@ src/
 - **Goal/Epic tracking**: `goal progress` discovers current iterations across all teams in each project (supports multiple sprint boards), fetches sprint items, walks up parent chains to find ancestor Epics, counts completion, and links merged PRs. No local DB table — Azure DevOps is the source of truth. Also included in weekly digests.
 - **Web monitoring**: Competitive intelligence via RSS feeds, Google News RSS searches, and web page change detection. `monitor add <url>` auto-detects whether a URL is an RSS feed or a web page; for web pages it also parses `<link>` tags to discover and add RSS feeds automatically. `monitor add search <keywords>` monitors Google News. Managed via Slack commands (`monitor add/remove/list/check/pause/resume`). Pipeline: fetch items → deduplicate via `monitor_items` table → LLM relevance scoring (Gemini Flash) → ingest as learning (score ≥ 0.3) → post to news channel (score ≥ 0.6). Monitor configs stored in `BotConfig` table with `monitor_feed:` prefix. News channel set via `MONITOR_NEWS_CHANNEL` env var or `monitor channel #channel` Slack command (BotConfig overrides env var). Respects `robots.txt`, uses browser User-Agent. Source provenance preserved: `source_type="web_monitor"`, `source_url` = article URL, `author_name` = feed/publication name.
 - **Scheduled tasks**: Recurring automated checks via `task add db/web/kb <schedule>: <instruction> [-> #channel]`. Three task types: `db` (query external databases), `web` (fetch URL content), `kb` (search knowledge base). Each run gathers data, sends it through LLM analysis (Gemini Flash, `task_analysis` operation), and conditionally posts alerts to Slack based on `should_alert` from the LLM. Supports interval (`every 5m/6h/2d`) and cron (`daily 09:00`, `weekdays 14:00`, `cron ...`) schedules. Task configs stored in `BotConfig` with `scheduled_task:` prefix. Execution history in `task_runs` table (auto-cleaned after 30 days). Commands: `task add/list/check/pause/resume/remove/history`, `task update <name> schedule/channel/instruction`. Staggered boot (5-35 min after startup).
+- **Coding tasks**: Auto-implement Azure DevOps work items via Claude Code CLI. `code add <project>/<repo> [tag:autocode] <schedule>:` sets up periodic polling for tagged work items. Pipeline: find eligible WIs → clone/fetch repo → create git worktree → run Claude Code CLI → commit + push → create draft PR with WI link → update WI state → notify Slack. Safety: worktree isolation (never touches main), `--allowedTools` restricts Claude Code to file edits + read-only git, draft PRs (human review required), semaphore concurrency control, subprocess timeout + cleanup. Configs stored in `BotConfig` with `coding_task:` prefix. Execution history in `coding_runs` table (auto-cleaned after 30 days). Commands: `code add/list/run/pause/resume/remove/history/repos`. Branches: `autocode/<wi-id>-<slug>`. Requires: git, Node.js, `@anthropic-ai/claude-code` (installed in Docker image). Cloned repos persist in `git_repos` named volume.
 - **Token usage tracking**: Every `chat()`/`achat()` call can be tagged with `operation=` to record token counts (input, output, cached) in the `token_usage` PostgreSQL table. `LLMResponse(str)` subclass carries metadata transparently — all existing call sites work unchanged. Graphiti's internal LLM calls (entity extraction, dedup, edge creation) are also tracked via `token_tracker.get_total_usage()` delta snapshots around each `add_episode()`, recorded as `graphiti:<source>` operations. Tracked operations: `intent`, `query_synthesis`, `relationship_query`, `catchup`, `db_synthesis`, `translation`, `followup`, `action_points`, `meeting_prep`, `monitor_score`, `sql_gen`, `devops_synthesis`, `digest`, `goal_summary`, `task_analysis`, `graphiti:slack`, `graphiti:sharepoint`, `graphiti:azure_devops`, `graphiti:web_monitor`. Cost warnings logged when individual calls exceed 5000 total tokens, when ingestions split into >3 chunks, or when monitors have >10 new items. Web dashboard (`/analytics`) shows aggregate stats by period, operation, and model.
 
 ## Docker Compose
 
-- Databases use **named volumes** (`neo4j_data`, `pg_data`) — avoids Linux permission issues with bind mounts. `COMPOSE_PROJECT_NAME` automatically prefixes volumes for multi-instance isolation.
+- Databases use **named volumes** (`neo4j_data`, `pg_data`, `git_repos`) — avoids Linux permission issues with bind mounts. `COMPOSE_PROJECT_NAME` automatically prefixes volumes for multi-instance isolation.
 - No service ports are exposed to the host — all inter-service communication uses Docker internal DNS. Remote access via SSH tunnel to container IPs (see `docs/remote-view.md`).
 - Web dashboard starts automatically with `docker compose up -d` (no profile needed). Its port is not exposed to the host — access via SSH tunnel to the container IP (see `docs/remote-view.md`).
 - Application logs bind-mounted to `./logs/bot/` and `./logs/web/` with `RotatingFileHandler` (5 x 10 MB).
@@ -145,7 +153,7 @@ Required: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `ANTHROPIC_API_KEY`, `VOYAGE_API
 
 Recommended: `GOOGLE_API_KEY` (enables cheap Gemini models for intent/extraction)
 
-Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `DIGEST_PROJECT_CHANNELS`, `PR_NUDGE_DAY`, `PR_NUDGE_HOUR`, `PR_NUDGE_MINUTE`, `MONITOR_NEWS_CHANNEL`, `MONITOR_DEFAULT_INTERVAL_HOURS`, `COMPOSE_PROJECT_NAME`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`, `CONNECTOR_<NAME>_*`, `AZURE_DEVOPS_*`
+Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `DIGEST_PROJECT_CHANNELS`, `PR_NUDGE_DAY`, `PR_NUDGE_HOUR`, `PR_NUDGE_MINUTE`, `MONITOR_NEWS_CHANNEL`, `MONITOR_DEFAULT_INTERVAL_HOURS`, `COMPOSE_PROJECT_NAME`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`, `CONNECTOR_<NAME>_*`, `AZURE_DEVOPS_*`, `CODING_REPOS_DIR`, `CODING_DEFAULT_TIMEOUT_MINUTES`, `CODING_MAX_CONCURRENT`, `CODING_ALLOWED_TOOLS`
 
 See `.env.example` for full reference.
 

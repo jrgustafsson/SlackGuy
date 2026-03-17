@@ -81,6 +81,12 @@ class Settings(BaseSettings):
     # Document source connectors (SharePoint, etc.)
     connector_config_path: str = "connectors.json"
 
+    # Coding tasks (Claude Code + Azure DevOps)
+    coding_repos_dir: str = "/app/repos"
+    coding_default_timeout_minutes: int = 15
+    coding_max_concurrent: int = 1
+    coding_allowed_tools: str = "Edit,Write,Bash(git diff:*,git log:*,git status:*)"
+
     @property
     def sync_database_url(self) -> str:
         return self.database_url.replace("+asyncpg", "").replace(

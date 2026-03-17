@@ -442,6 +442,83 @@ class DevOpsClient:
         data = resp.json()
         return data.get("content", "")
 
+    # ── Work Item Updates ──────────────────────────────────────────────
+
+    async def get_work_item_detail(self, project: str, work_item_id: int) -> dict:
+        """Fetch a single work item with full fields including Description."""
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/wit/workitems/{work_item_id}"
+        )
+        fields = _WI_FIELDS + ",System.Description"
+        return await self._get(url, params={"$expand": "relations", "fields": fields})
+
+    async def update_work_item(
+        self,
+        project: str,
+        work_item_id: int,
+        fields: dict[str, str] | None = None,
+        comment: str | None = None,
+    ) -> dict:
+        """Update work item fields and/or add a comment via JSON Patch."""
+        client = self._get_client()
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/wit/workitems/{work_item_id}"
+        )
+        ops = []
+        if fields:
+            for field_path, value in fields.items():
+                ops.append({"op": "add", "path": f"/fields/{field_path}", "value": value})
+        if comment:
+            ops.append({
+                "op": "add",
+                "path": "/fields/System.History",
+                "value": comment,
+            })
+
+        resp = await client.patch(
+            url,
+            json=ops,
+            params={"api-version": API_VERSION},
+            headers={"Content-Type": "application/json-patch+json"},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def create_pull_request(
+        self,
+        project: str,
+        repo_id: str,
+        source_branch: str,
+        target_branch: str,
+        title: str,
+        description: str = "",
+        work_item_ids: list[int] | None = None,
+        is_draft: bool = True,
+    ) -> dict:
+        """Create a pull request and optionally link work items."""
+        client = self._get_client()
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/git/repositories/{repo_id}/pullrequests"
+        )
+        body: dict = {
+            "sourceRefName": f"refs/heads/{source_branch}",
+            "targetRefName": f"refs/heads/{target_branch}",
+            "title": title,
+            "description": description,
+            "isDraft": is_draft,
+        }
+        if work_item_ids:
+            body["workItemRefs"] = [{"id": str(wi_id)} for wi_id in work_item_ids]
+
+        resp = await client.post(
+            url, json=body, params={"api-version": API_VERSION}
+        )
+        resp.raise_for_status()
+        return resp.json()
+
     async def close(self) -> None:
         if self._client:
             await self._client.aclose()

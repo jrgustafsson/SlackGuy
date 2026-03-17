@@ -320,6 +320,22 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
+                    f"*:robot_face: Coding Tasks (Claude Code)*\n"
+                    f"Pick up Azure DevOps work items and auto-implement with Claude Code:\n"
+                    f"• `{mention} code add <project>/<repo> [tag:autocode] <schedule>: [-> #channel]`\n"
+                    f"• `{mention} code list` / `{mention} code run <name>` / `{mention} code run <name> #12345`\n"
+                    f"• `{mention} code pause/resume/remove <name>`\n"
+                    f"• `{mention} code history <name>` — last 10 runs\n"
+                    f"• `{mention} code repos [project]` — list available repos\n"
+                    "Creates draft PRs with work item links. Human review required before merge.\n"
+                ),
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
                     "*:bar_chart: Stats, Export & Briefing*\n"
                     f"• `{mention} stats` — total, weekly, and your personal count\n"
                     f"• `{mention} sources` — recently synced documents (SharePoint, Wiki, etc.)\n"
@@ -622,6 +638,31 @@ def task_list_blocks(tasks) -> list[dict]:
         if t.db_name:
             text += f"\nDatabase: {t.db_name}"
         text += f"\nChannel: <#{t.target_channel}>"
+        blocks.append({
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": text},
+        })
+
+    return blocks
+
+
+def coding_task_list_blocks(tasks) -> list[dict]:
+    """Format coding task list as Block Kit blocks."""
+    blocks: list[dict] = [
+        {
+            "type": "header",
+            "text": {"type": "plain_text", "text": f"Coding Tasks ({len(tasks)})"},
+        },
+    ]
+
+    for t in tasks:
+        status = ":pause_button: Paused" if t.is_paused else ":large_green_circle: Active"
+        text = (
+            f"*{t.name}* — {status}\n"
+            f"Repo: {t.project}/{t.repo} | Tag: {t.tag}\n"
+            f"Schedule: {t.schedule_raw}\n"
+            f"Channel: <#{t.target_channel}>"
+        )
         blocks.append({
             "type": "section",
             "text": {"type": "mrkdwn", "text": text},

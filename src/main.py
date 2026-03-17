@@ -224,6 +224,17 @@ def main():
     else:
         logger.info("No scheduled tasks configured")
 
+    # Load coding tasks from DB and schedule them
+    from src.coding.config import load_all_coding_tasks
+    from src.coding.scheduler import schedule_coding_tasks
+
+    coding_configs = run_async(load_all_coding_tasks())
+    if coding_configs:
+        schedule_coding_tasks(scheduler, coding_configs)
+        logger.info("Coding tasks loaded: %d task(s)", len(coding_configs))
+    else:
+        logger.info("No coding tasks configured")
+
     logger.info("Scheduler started.")
 
     run_async(_reload_reminders())

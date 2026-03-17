@@ -182,3 +182,28 @@ class TaskRun(Base):
 
     def __repr__(self) -> str:
         return f"<TaskRun {self.task_name} {self.status} at {self.ran_at}>"
+
+
+class CodingRun(Base):
+    __tablename__ = "coding_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    task_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    work_item_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    work_item_title: Mapped[str | None] = mapped_column(String(500))
+    ran_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+    status: Mapped[str | None] = mapped_column(String(20))
+    branch_name: Mapped[str | None] = mapped_column(String(200))
+    pr_url: Mapped[str | None] = mapped_column(String(500))
+    files_changed: Mapped[int] = mapped_column(Integer, default=0)
+    duration_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    claude_output: Mapped[str | None] = mapped_column(Text)
+    error_message: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (
+        Index("idx_coding_runs_task_name", "task_name"),
+        Index("idx_coding_runs_ran_at", "ran_at"),
+        Index("idx_coding_runs_work_item", "work_item_id"),
+    )

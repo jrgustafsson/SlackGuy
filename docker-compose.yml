@@ -50,6 +50,7 @@ services:
         condition: service_healthy
     volumes:
       - ./logs/bot:/app/logs
+      - git_repos:/app/repos
     # Pass ALL env vars from the .env file into the container so that
     # CONNECTOR_*, AZURE_DEVOPS_*, EXT_DB_*, and model overrides are forwarded
     # without listing each one explicitly.
@@ -91,3 +92,4 @@ services:
 volumes:
   neo4j_data:
   pg_data:
+  git_repos:

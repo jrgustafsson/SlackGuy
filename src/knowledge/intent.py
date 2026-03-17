@@ -196,6 +196,20 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
             "task remove my-task",
         ],
     },
+    "CODING_TASK": {
+        "patterns": [
+            r"^code\s+(add|remove|delete|list|run|pause|resume|history|repos?|status)\b",
+            r"^code\s*$",
+        ],
+        "description": "Manage coding tasks (pick up DevOps work items, run Claude Code, create PRs)",
+        "examples": [
+            "code add Oxiom/myRepo tag:autocode every 6h:",
+            "code list",
+            "code run my-task",
+            "code run my-task #12345",
+            "code repos",
+        ],
+    },
 }
 
 # Build flat pattern list for regex matching (order preserved by dict insertion order)
@@ -303,6 +317,7 @@ _COMMAND_KEYWORD_RE = re.compile(
     r"|(?:create|make|add|new|open|file|log|raise)\s+(?:an?\s+)?(?:new\s+)?(?:task|bug|issue|user\s*story|feature)"
     r"|monit(?:or|ors|oring)\b"
     r"|tasks?\s+(add|remove|delete|list|check|pause|resume|history|update|status)\b"
+    r"|code\s+(add|remove|delete|list|run|pause|resume|history|repos?|status)\b"
     r"|(?:prep(?:are)?|meeting\s+prep)\s+(?:for\s+)?(?:the\s+)?(?:meeting|call)?"
     r")\b",
     re.IGNORECASE,

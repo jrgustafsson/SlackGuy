@@ -1,0 +1,94 @@
+"""Scheduler integration for periodic coding task polling."""
+
+import logging
+import random
+from datetime import datetime, timedelta, timezone
+
+from apscheduler.schedulers.background import BackgroundScheduler
+
+from src.coding.config import CodingTaskConfig
+
+logger = logging.getLogger(__name__)
+
+_STAGGER_WINDOW = 30 * 60  # 30 minutes
+_STAGGER_MIN = 10 * 60  # 10 minutes minimum delay
+
+
+def schedule_coding_tasks(
+    scheduler: BackgroundScheduler,
+    configs: list[CodingTaskConfig],
+) -> None:
+    """Register periodic jobs for each active coding task, staggered."""
+    active = [c for c in configs if not c.is_paused]
+    if not active:
+        return
+
+    for config in active:
+        delay = _STAGGER_MIN + random.randint(0, _STAGGER_WINDOW)
+        _add_coding_job(scheduler, config, delay_seconds=delay)
+
+
+def _add_coding_job(
+    scheduler: BackgroundScheduler, config: CodingTaskConfig, delay_seconds: int = 120
+) -> None:
+    job_id = f"coding_{config.name}"
+    next_run = datetime.now(timezone.utc) + timedelta(seconds=delay_seconds)
+
+    if config.schedule_type == "cron":
+        scheduler.add_job(
+            _run_coding_task,
+            "cron",
+            **config.schedule_params,
+            args=[config],
+            id=job_id,
+            next_run_time=next_run,
+            replace_existing=True,
+        )
+    else:
+        scheduler.add_job(
+            _run_coding_task,
+            "interval",
+            **config.schedule_params,
+            args=[config],
+            id=job_id,
+            next_run_time=next_run,
+            replace_existing=True,
+        )
+
+    logger.info(
+        "Scheduled coding task: '%s' %s (first run in ~%d s)",
+        config.name, config.schedule_raw, delay_seconds,
+    )
+
+
+def add_coding_task_to_scheduler(scheduler: BackgroundScheduler, config: CodingTaskConfig) -> None:
+    """Add a single coding task to the running scheduler."""
+    _add_coding_job(scheduler, config, delay_seconds=10)
+
+
+def remove_coding_task_from_scheduler(scheduler: BackgroundScheduler, name: str) -> None:
+    """Remove a coding task from the running scheduler."""
+    job_id = f"coding_{name}"
+    try:
+        scheduler.remove_job(job_id)
+        logger.info("Removed coding task job: %s", name)
+    except Exception:
+        logger.debug("Coding task job not found for removal: %s", name)
+
+
+def _run_coding_task(config: CodingTaskConfig) -> None:
+    """Task wrapper that bridges async into the scheduler's sync context."""
+    from src.async_loop import run_async
+    from src.slack.app import get_slack_client
+    from src.coding.pipeline import run_coding_pipeline
+
+    try:
+        slack_client = get_slack_client()
+        results = run_async(run_coding_pipeline(config, slack_client))
+        for result in results:
+            logger.info(
+                "Coding task '%s' WI#%d: status=%s, files=%d",
+                config.name, result.work_item_id, result.status, result.files_changed,
+            )
+    except Exception:
+        logger.exception("Coding task failed for '%s'", config.name)
