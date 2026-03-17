@@ -153,10 +153,15 @@ async def _fetch_weekly_prs(project_filter: str | None = None) -> str:
         for project in projects_to_query:
             prs = await client.get_completed_pull_requests(project, top=100)
             # Filter to PRs closed within the last 7 days
+            cutoff = one_week_ago.strftime("%Y-%m-%dT%H:%M:%S")
             recent = [
                 pr for pr in prs
-                if pr.get("closedDate", "") >= one_week_ago.strftime("%Y-%m-%dT%H:%M:%S")
+                if pr.get("closedDate", "") >= cutoff
             ]
+            logger.info(
+                "Digest PRs for %s: %d from API, %d within last 7 days (cutoff %s)",
+                project, len(prs), len(recent), cutoff,
+            )
             if not recent:
                 continue
             display = config.display_name(project)
@@ -178,16 +183,42 @@ async def _fetch_weekly_prs(project_filter: str | None = None) -> str:
 
 async def _generate_digest(project_filter: str | None = None) -> tuple[str, int, int] | None:
     """Generate digest text. Returns (text, learning_count, pr_count) or None if nothing to report."""
-    from sqlalchemy import select
+    from sqlalchemy import or_, select
 
     one_week_ago = datetime.now(timezone.utc) - timedelta(days=7)
 
+    # Build project search terms for filtering learnings
+    project_search_terms: list[str] = []
+    if project_filter:
+        from src.devops import get_config as get_devops_config
+        devops_config = get_devops_config()
+        if devops_config:
+            resolved = devops_config.resolve_project(project_filter)
+            if resolved:
+                project_search_terms.append(resolved)
+                # Add URL-encoded variant for source_url matching
+                if " " in resolved:
+                    project_search_terms.append(resolved.replace(" ", "%20"))
+                # Add all aliases that map to this project (skip short ones)
+                for alias, devops_name in devops_config.project_aliases.items():
+                    if devops_name.lower() == resolved.lower() and len(alias) >= 4:
+                        project_search_terms.append(alias)
+
     async with async_session() as session:
-        result = await session.execute(
+        query = (
             select(Learning)
             .where(Learning.is_deleted == False, Learning.created_at >= one_week_ago)
             .order_by(Learning.created_at.desc())
         )
+        if project_search_terms:
+            conditions = []
+            for term in project_search_terms:
+                pattern = f"%{term}%"
+                conditions.append(Learning.original_text.ilike(pattern))
+                conditions.append(Learning.author_name.ilike(pattern))
+                conditions.append(Learning.source_url.ilike(pattern))
+            query = query.where(or_(*conditions))
+        result = await session.execute(query)
         learnings = list(result.scalars().all())
 
     pr_summary = await _fetch_weekly_prs(project_filter)

@@ -869,10 +869,11 @@ def _handle_pr_status(text, say, thread_ts):
                 prs = _run_async(client.get_pull_requests(real_name, status="active"))
                 # Exclude drafts
                 prs = [pr for pr in prs if not pr.get("isDraft", False)]
+                logger.info("PR status for %s: %d active PRs (excl. drafts)", real_name, len(prs))
                 if prs:
                     all_blocks.extend(pr_nudge_blocks(prs, display_name))
             except Exception:
-                logger.debug("Could not fetch PRs for %s", real_name)
+                logger.warning("Could not fetch PRs for %s", real_name, exc_info=True)
 
         _run_async(client.close())
 
@@ -1261,6 +1262,7 @@ def _handle_digest(text, channel_id, say, thread_ts):
     from src.db.database import async_session
     from src.db.models import Learning
     from src.llm.prompts import DIGEST_PROMPT, DIGEST_SYSTEM
+    from sqlalchemy import or_
     from src.llm.client import achat
     from datetime import datetime, timedelta, timezone
     from sqlalchemy import select
@@ -1278,12 +1280,36 @@ def _handle_digest(text, channel_id, say, thread_ts):
         one_week_ago = datetime.now(timezone.utc) - timedelta(days=7)
 
         async def _generate():
+            # Build project search terms for filtering learnings
+            project_search_terms: list[str] = []
+            if project_filter:
+                from src.devops import get_config as get_devops_config
+                devops_config = get_devops_config()
+                if devops_config:
+                    resolved = devops_config.resolve_project(project_filter)
+                    if resolved:
+                        project_search_terms.append(resolved)
+                        if " " in resolved:
+                            project_search_terms.append(resolved.replace(" ", "%20"))
+                        for alias, devops_name in devops_config.project_aliases.items():
+                            if devops_name.lower() == resolved.lower() and len(alias) >= 4:
+                                project_search_terms.append(alias)
+
             async with async_session() as session:
-                result = await session.execute(
+                query = (
                     select(Learning)
                     .where(Learning.is_deleted == False, Learning.created_at >= one_week_ago)
                     .order_by(Learning.created_at.desc())
                 )
+                if project_search_terms:
+                    conditions = []
+                    for term in project_search_terms:
+                        pattern = f"%{term}%"
+                        conditions.append(Learning.original_text.ilike(pattern))
+                        conditions.append(Learning.author_name.ilike(pattern))
+                        conditions.append(Learning.source_url.ilike(pattern))
+                    query = query.where(or_(*conditions))
+                result = await session.execute(query)
                 learnings = list(result.scalars().all())
 
             pr_summary = await _fetch_weekly_prs(project_filter)
