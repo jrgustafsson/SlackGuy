@@ -39,7 +39,6 @@ async def run_claude_code(
         "--output-format", "json",
         "--max-turns", "50",
         "--allowedTools", allowed_tools,
-        "--permission-mode", "bypassPermissions",
     ]
 
     logger.info(
