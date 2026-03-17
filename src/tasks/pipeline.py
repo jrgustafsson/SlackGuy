@@ -241,7 +241,7 @@ async def _gather_kb(config: TaskConfig) -> str | None:
     from src.graph.client import search as graphiti_search
 
     logger.info("Task '%s': searching KB for: %.200s", config.name, config.instruction)
-    results = await graphiti_search(config.instruction, num_results=10)
+    results = await graphiti_search(config.instruction, num_results=10, group_ids=["global"])
     if not results:
         logger.info("Task '%s': KB search returned no results", config.name)
         return None

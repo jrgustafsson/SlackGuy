@@ -46,6 +46,21 @@ def _system_context() -> dict[str, str]:
 MAX_CONTEXT_CHARS = 12000
 
 
+def _build_group_ids(user_id: str | None, channel_id: str | None) -> list[str]:
+    """Build the list of Graphiti group_ids a user is allowed to search.
+
+    - "global" is always included (visible to everyone).
+    - "user_{user_id}" includes the user's own private learnings.
+    - "channel_{channel_id}" includes channel-scoped learnings for the current channel.
+    """
+    groups = ["global"]
+    if user_id:
+        groups.append(f"user_{user_id}")
+    if channel_id:
+        groups.append(f"channel_{channel_id}")
+    return groups
+
+
 async def answer_question(
     question: str,
     user_id: str | None = None,
@@ -63,7 +78,8 @@ async def answer_question(
         recent_lines = thread_context.strip().split("\n")[-3:]
         search_query = " ".join(recent_lines) + " " + question
 
-    results = await graphiti_search(search_query, num_results=num_results)
+    group_ids = _build_group_ids(user_id, channel_id)
+    results = await graphiti_search(search_query, num_results=num_results, group_ids=group_ids)
 
     if not results:
         answer = "I don't have any knowledge about that yet. Try adding some learnings first!"
@@ -114,9 +130,11 @@ async def discover_relationships(
 
     paths = await find_paths_between(entity_a, entity_b)
 
+    group_ids = _build_group_ids(user_id, channel_id)
+
     search_results = None
     if not paths:
-        search_results = await graphiti_search(f"{entity_a} {entity_b}", num_results=10)
+        search_results = await graphiti_search(f"{entity_a} {entity_b}", num_results=10, group_ids=group_ids)
         if not search_results:
             answer = f"I couldn't find any connections between '{entity_a}' and '{entity_b}'."
             await _log_query(f"connection: {entity_a} <-> {entity_b}", answer, user_id, channel_id, start)
@@ -155,7 +173,8 @@ async def catchup(
 ) -> str:
     start = time.monotonic()
 
-    results = await graphiti_search(topic, num_results=20)
+    group_ids = _build_group_ids(user_id, channel_id)
+    results = await graphiti_search(topic, num_results=20, group_ids=group_ids)
 
     if not results:
         answer = f"I don't have much knowledge about '{topic}' yet."
@@ -199,7 +218,8 @@ async def answer_db_question(
     # Optionally search Graphiti for complementary team knowledge
     team_context = ""
     try:
-        results = await graphiti_search(question, num_results=5)
+        group_ids = _build_group_ids(user_id, channel_id)
+        results = await graphiti_search(question, num_results=5, group_ids=group_ids)
         if results:
             results = _deduplicate(results)
             context = _format_context(results, max_chars=4000)

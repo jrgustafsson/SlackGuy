@@ -66,9 +66,12 @@ async def prepare_meeting_briefing(
 
 
 async def _gather_kb(topic: str) -> tuple[str, str]:
-    """Search knowledge base. Returns (context_text, source_links)."""
+    """Search knowledge base. Returns (context_text, source_links).
+
+    System-level search: only queries global learnings (no user-private data).
+    """
     try:
-        results = await graphiti_search(topic, num_results=20)
+        results = await graphiti_search(topic, num_results=20, group_ids=["global"])
         if not results:
             return "", ""
         results = _deduplicate(results)

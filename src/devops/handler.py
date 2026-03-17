@@ -54,7 +54,7 @@ async def handle_devops_question(
     try:
         from src.graph.client import search as graphiti_search
 
-        results = await graphiti_search(question, num_results=5)
+        results = await graphiti_search(question, num_results=5, group_ids=["global"])
         if results:
             from src.knowledge.retrieval import _deduplicate, _format_context
 
