@@ -78,6 +78,9 @@ class Settings(BaseSettings):
     monitor_default_interval_hours: int = 24
     monitor_context: str = ""
 
+    # Ops: Docker Compose management via Slack
+    ops_project_dir: str = "/project"
+
     # Document source connectors (SharePoint, etc.)
     connector_config_path: str = "connectors.json"
 

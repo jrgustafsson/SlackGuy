@@ -52,6 +52,9 @@ services:
       - ./logs/bot:/app/logs
       - git_repos:/app/repos
       - claude_auth:/root/.claude
+      # Ops commands (manage instances via Slack). Uncomment to enable:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/project:ro
     # Pass ALL env vars from the .env file into the container so that
     # CONNECTOR_*, AZURE_DEVOPS_*, EXT_DB_*, and model overrides are forwarded
     # without listing each one explicitly.

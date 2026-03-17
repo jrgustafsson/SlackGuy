@@ -336,6 +336,21 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
+                    "*:gear: Ops (Docker Compose)*\n"
+                    "Manage bot instances from Slack:\n"
+                    f"• `{mention} ops up terna` / `{mention} ops up` — start one or all instances\n"
+                    f"• `{mention} ops down terna` / `{mention} ops restart terna`\n"
+                    f"• `{mention} ops ps` / `{mention} ops logs terna`\n"
+                    f"• `{mention} ops instances` — list available `.env.*` files\n"
+                    "Requires Docker socket mount (see docs).\n"
+                ),
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
                     "*:bar_chart: Stats, Export & Briefing*\n"
                     f"• `{mention} stats` — total, weekly, and your personal count\n"
                     f"• `{mention} sources` — recently synced documents (SharePoint, Wiki, etc.)\n"
