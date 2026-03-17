@@ -89,6 +89,13 @@ class Settings(BaseSettings):
     # "max" = use Claude Code Max subscription (login via docker exec),
     # "api" = use ANTHROPIC_API_KEY from env
     coding_claude_auth: str = "max"
+    # Work item state transitions:
+    #   pickup states: WI must be in one of these to be eligible
+    #   in_progress state: set when bot starts working
+    #   done state: set after PR is created (e.g. "Resolved", "To Verify", "Done")
+    coding_wi_pickup_states: str = "New,To Do,Approved"
+    coding_wi_in_progress_state: str = "Active"
+    coding_wi_done_state: str = "Resolved"
 
     @property
     def sync_database_url(self) -> str:

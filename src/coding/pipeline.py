@@ -179,28 +179,58 @@ async def run_coding_pipeline(
 async def _find_eligible_work_items(
     client, config: CodingTaskConfig
 ) -> list[dict]:
-    """Find work items with the configured tag that are eligible for coding."""
+    """Find work items with the configured tag that are eligible for coding.
+
+    Eligible = in a pickup state AND not already successfully processed.
+    """
     tag = config.tag
+    pickup_states = [s.strip() for s in settings.coding_wi_pickup_states.split(",") if s.strip()]
+    state_list = ", ".join(f"'{s}'" for s in pickup_states)
+
     wiql = (
         f"SELECT [System.Id] FROM WorkItems "
         f"WHERE [System.Tags] CONTAINS '{tag}' "
-        f"AND [System.State] IN ('New', 'To Do', 'Approved') "
+        f"AND [System.State] IN ({state_list}) "
         f"ORDER BY [System.CreatedDate] ASC"
     )
+    logger.info("Coding WI query: states=%s, tag=%s", pickup_states, tag)
     items = await client.query_work_items(config.project, wiql, top=5)
 
-    # Fetch full details for each and filter out already-processed ones
+    if not items:
+        return []
+
+    # Check which work items were already successfully processed (have a PR)
+    already_done = await _get_completed_work_item_ids(config.name)
+
     eligible = []
     for item in items:
         wi_id = item.get("id")
-        detail = await client.get_work_item_detail(config.project, wi_id)
-        state = detail.get("fields", {}).get("System.State", "")
-        if state in ("Active", "In Progress", "Closed", "Done", "Resolved"):
-            logger.info("Skipping WI #%d (state=%s)", wi_id, state)
+
+        # Skip if we already created a PR for this work item
+        if wi_id in already_done:
+            logger.info("Skipping WI #%d (already processed — has successful coding run)", wi_id)
             continue
+
+        detail = await client.get_work_item_detail(config.project, wi_id)
         eligible.append(detail)
 
     return eligible
+
+
+async def _get_completed_work_item_ids(task_name: str) -> set[int]:
+    """Get work item IDs that were already successfully processed (status=success)."""
+    from sqlalchemy import select
+
+    async with async_session() as session:
+        stmt = (
+            select(CodingRun.work_item_id)
+            .where(
+                CodingRun.task_name == task_name,
+                CodingRun.status == "success",
+            )
+        )
+        result = await session.execute(stmt)
+        return {row[0] for row in result.all()}
 
 
 async def _resolve_repo(
@@ -327,15 +357,17 @@ async def _process_work_item(
         except Exception:
             logger.debug("Failed to notify Slack about coding start")
 
-    # Update work item state
+    # Update work item state to "in progress"
+    in_progress_state = settings.coding_wi_in_progress_state
     try:
         await devops_client.update_work_item(
             config.project, wi_id,
-            fields={"System.State": "Active"},
+            fields={"System.State": in_progress_state},
             comment="KnowledgeBase bot is working on this via Claude Code.",
         )
+        logger.info("WI #%d: state -> '%s'", wi_id, in_progress_state)
     except Exception:
-        logger.warning("Could not update work item #%d state", wi_id, exc_info=True)
+        logger.warning("Could not update work item #%d state to '%s'", wi_id, in_progress_state, exc_info=True)
 
     sem = _get_semaphore()
     async with sem:
@@ -468,15 +500,18 @@ async def _run_coding(
 
             logger.info("WI #%d: draft PR created — id=%s, url=%s", wi_id, pr_id, pr_url)
 
-            # Step 7: Comment on work item with PR link
-            logger.info("WI #%d [step 7/7]: commenting PR link on work item", wi_id)
+            # Step 7: Update work item — comment PR link and move to done state
+            done_state = settings.coding_wi_done_state
+            logger.info("WI #%d [step 7/7]: commenting PR link and setting state -> '%s'", wi_id, done_state)
             try:
                 await devops_client.update_work_item(
                     config.project, wi_id,
+                    fields={"System.State": done_state},
                     comment=f"Draft PR created: {pr_url}",
                 )
+                logger.info("WI #%d: state -> '%s'", wi_id, done_state)
             except Exception:
-                logger.debug("Could not comment PR link on work item #%d", wi_id)
+                logger.warning("Could not update work item #%d state/comment", wi_id, exc_info=True)
 
         return PipelineResult(
             status="success",
