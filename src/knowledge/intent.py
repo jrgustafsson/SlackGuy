@@ -210,20 +210,6 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
             "code repos",
         ],
     },
-    "OPS": {
-        "patterns": [
-            r"^ops\s+(up|down|restart|ps|logs|instances?)\b",
-            r"^ops\s*$",
-        ],
-        "description": "Manage Docker Compose instances (up/down/restart/ps/logs)",
-        "examples": [
-            "ops up terna",
-            "ops down terna",
-            "ops restart",
-            "ops ps",
-            "ops instances",
-        ],
-    },
 }
 
 # Build flat pattern list for regex matching (order preserved by dict insertion order)
@@ -332,7 +318,6 @@ _COMMAND_KEYWORD_RE = re.compile(
     r"|monit(?:or|ors|oring)\b"
     r"|tasks?\s+(add|remove|delete|list|check|pause|resume|history|update|status)\b"
     r"|code\s+(add|remove|delete|list|run|pause|resume|history|repos?|status)\b"
-    r"|ops\s+(up|down|restart|ps|logs|instances?)\b"
     r"|(?:prep(?:are)?|meeting\s+prep)\s+(?:for\s+)?(?:the\s+)?(?:meeting|call)?"
     r")\b",
     re.IGNORECASE,
