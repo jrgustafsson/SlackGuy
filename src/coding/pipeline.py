@@ -17,6 +17,7 @@ from src.coding.git_ops import (
     commit_and_push,
     create_worktree,
     ensure_repo_cloned,
+    get_default_branch,
 )
 from src.coding.runner import CodingResult, run_claude_code
 from src.config import settings
@@ -82,6 +83,13 @@ async def run_coding_pipeline(
     if not devops_config:
         logger.warning("Coding pipeline: Azure DevOps not configured")
         return [PipelineResult(status="error", error_message="Azure DevOps not configured")]
+
+    if not devops_config.pat:
+        logger.warning("Coding pipeline: PAT required for git clone/push (service principal not supported for git)")
+        return [PipelineResult(
+            status="error",
+            error_message="Coding tasks require AZURE_DEVOPS_PAT with Code (Read & Write) scope",
+        )]
 
     client = DevOpsClient(devops_config)
     await client.authenticate()
@@ -214,9 +222,12 @@ async def _run_coding(
     # Clone/fetch repo
     repo_dir = await ensure_repo_cloned(config.project, config.repo, pat, org)
 
-    # Create worktree
-    target = config.target_branch
-    worktree_dir = await create_worktree(repo_dir, branch, f"origin/{target}")
+    # Detect the remote default branch (main, master, develop, etc.)
+    default_branch = await get_default_branch(repo_dir)
+    logger.info("WI #%d: using default branch '%s'", wi_id, default_branch)
+
+    # Create worktree branching from the default branch
+    worktree_dir = await create_worktree(repo_dir, branch, f"origin/{default_branch}")
 
     try:
         # Build prompt
@@ -265,7 +276,7 @@ async def _run_coding(
                 project=config.project,
                 repo_id=repo_id,
                 source_branch=branch,
-                target_branch=target,
+                target_branch=default_branch,
                 title=f"autocode: {title} (#{wi_id})",
                 description=_build_pr_description(wi_id, title, description, files_changed),
                 work_item_ids=[wi_id],

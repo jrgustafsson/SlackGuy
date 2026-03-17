@@ -23,7 +23,6 @@ class CodingTaskConfig:
     schedule_type: str  # "interval" or "cron"
     schedule_params: dict  # {"hours": 6} or {"hour": 9, "minute": 0}
     target_channel: str
-    target_branch: str = "main"
     is_paused: bool = False
     created_by: str = ""
     created_at: str = ""
@@ -44,6 +43,7 @@ def _serialize(config: CodingTaskConfig) -> str:
 
 def _deserialize(value: str) -> CodingTaskConfig:
     data = json.loads(value)
+    data.pop("target_branch", None)  # removed field, auto-detected now
     return CodingTaskConfig(**data)
 
 

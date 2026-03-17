@@ -91,8 +91,51 @@ async def ensure_repo_cloned(
     return repo_dir
 
 
+async def get_default_branch(repo_dir: str) -> str:
+    """Detect the remote default branch (e.g. main, master, develop).
+
+    Uses `git symbolic-ref refs/remotes/origin/HEAD` which is set on clone.
+    Falls back to checking common branch names if HEAD isn't set.
+    """
+    # Try symbolic-ref first (set automatically by git clone)
+    rc, stdout, _ = await _run_git(
+        ["symbolic-ref", "refs/remotes/origin/HEAD"], cwd=repo_dir
+    )
+    if rc == 0 and stdout.strip():
+        # Output is like "refs/remotes/origin/main"
+        ref = stdout.strip()
+        branch = ref.replace("refs/remotes/origin/", "")
+        logger.info("Default branch (symbolic-ref): %s", branch)
+        return branch
+
+    # symbolic-ref not set — try `git remote set-head origin --auto` to detect it
+    rc, _, _ = await _run_git(
+        ["remote", "set-head", "origin", "--auto"], cwd=repo_dir
+    )
+    if rc == 0:
+        rc2, stdout2, _ = await _run_git(
+            ["symbolic-ref", "refs/remotes/origin/HEAD"], cwd=repo_dir
+        )
+        if rc2 == 0 and stdout2.strip():
+            branch = stdout2.strip().replace("refs/remotes/origin/", "")
+            logger.info("Default branch (auto-detected): %s", branch)
+            return branch
+
+    # Last resort: check which common names exist as remote branches
+    for candidate in ("main", "master", "develop"):
+        rc3, _, _ = await _run_git(
+            ["rev-parse", "--verify", f"origin/{candidate}"], cwd=repo_dir
+        )
+        if rc3 == 0:
+            logger.info("Default branch (fallback): %s", candidate)
+            return candidate
+
+    logger.warning("Could not detect default branch, falling back to 'main'")
+    return "main"
+
+
 async def create_worktree(
-    repo_dir: str, branch_name: str, base_ref: str = "origin/main"
+    repo_dir: str, branch_name: str, base_ref: str
 ) -> str:
     """Create a git worktree for the given branch. Returns worktree path."""
     wt_dir = _worktree_dir(repo_dir, branch_name)

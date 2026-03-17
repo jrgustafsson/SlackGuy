@@ -230,8 +230,15 @@ def main():
 
     coding_configs = run_async(load_all_coding_tasks())
     if coding_configs:
-        schedule_coding_tasks(scheduler, coding_configs)
-        logger.info("Coding tasks loaded: %d task(s)", len(coding_configs))
+        if devops_config and devops_config.pat:
+            schedule_coding_tasks(scheduler, coding_configs)
+            logger.info("Coding tasks loaded: %d task(s)", len(coding_configs))
+        else:
+            logger.warning(
+                "Coding tasks found (%d) but AZURE_DEVOPS_PAT not set — "
+                "PAT with Code (Read & Write) scope is required for git clone/push",
+                len(coding_configs),
+            )
     else:
         logger.info("No coding tasks configured")
 
