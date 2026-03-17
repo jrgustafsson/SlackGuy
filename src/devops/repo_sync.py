@@ -63,8 +63,15 @@ async def sync_repos(config: DevOpsConfig, client: DevOpsClient) -> int:
 
         try:
             items = await client.list_repo_items(resolved, repo_name)
-        except Exception:
-            logger.exception("Failed to list items in repo %s/%s", resolved, repo_name)
+        except Exception as e:
+            err_str = str(e)
+            if "404" in err_str:
+                logger.warning(
+                    "Repo '%s/%s' not found (404) — may have been deleted or renamed",
+                    resolved, repo_name,
+                )
+            else:
+                logger.exception("Failed to list items in repo %s/%s", resolved, repo_name)
             continue
 
         # Filter to files matching the configured patterns

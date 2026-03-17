@@ -60,10 +60,16 @@ async def get_epic_progress(
     # Step 1: Get all sprint items
     sprint_items = await client.get_all_sprint_items(project, iteration)
     if not sprint_items:
+        logger.info("Goal progress for %s: no sprint items found", project)
         return []
 
     items_by_id: dict[int, dict] = {item["id"]: item for item in sprint_items}
     sprint_item_ids = set(items_by_id.keys())
+    logger.info(
+        "Goal progress for %s: %d sprint items, types: %s",
+        project, len(sprint_items),
+        ", ".join(sorted({_get_field(i, "System.WorkItemType") for i in sprint_items})),
+    )
 
     # Step 2: Walk up parent chain to find Epics
     items_needing_parents = list(sprint_items)
@@ -116,7 +122,10 @@ async def get_epic_progress(
                 epics_children[epic_id].append(sid)
 
     if not epics_children:
+        logger.info("Goal progress for %s: no Epics found in parent chain of %d sprint items", project, len(sprint_items))
         return []
+
+    logger.info("Goal progress for %s: %d Epic(s) found", project, len(epics_children))
 
     # Step 4: Find linked PRs (completed in last 7 days)
     pr_to_work_items: dict[int, set[int]] = {}
