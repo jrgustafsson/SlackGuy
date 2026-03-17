@@ -450,8 +450,8 @@ class DevOpsClient:
             f"{DEVOPS_BASE}/{self.config.organization}/{project}"
             f"/_apis/wit/workitems/{work_item_id}"
         )
-        fields = _WI_FIELDS + ",System.Description,System.AreaPath"
-        return await self._get(url, params={"$expand": "relations", "fields": fields})
+        # $expand=all returns all fields + relations; can't combine with fields= param
+        return await self._get(url, params={"$expand": "all"})
 
     async def update_work_item(
         self,
