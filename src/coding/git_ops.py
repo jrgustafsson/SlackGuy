@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import re
+from urllib.parse import quote
 
 from src.config import settings
 
@@ -50,12 +51,17 @@ async def _run_git(
 
 
 def _clone_url(org: str, project: str, repo: str, pat: str) -> str:
-    """Build authenticated clone URL."""
-    return f"https://{pat}@dev.azure.com/{org}/{project}/_git/{repo}"
+    """Build authenticated clone URL. Encodes spaces for repo/project names."""
+    return f"https://{pat}@dev.azure.com/{quote(org)}/{quote(project)}/_git/{quote(repo)}"
+
+
+def _safe_dirname(name: str) -> str:
+    """Make a filesystem-safe directory name (replace spaces with underscores)."""
+    return re.sub(r"[^\w.-]+", "_", name).strip("_")
 
 
 def _repo_dir(project: str, repo: str) -> str:
-    return os.path.join(settings.coding_repos_dir, project, repo)
+    return os.path.join(settings.coding_repos_dir, _safe_dirname(project), _safe_dirname(repo))
 
 
 def _worktree_dir(repo_dir: str, branch_name: str) -> str:

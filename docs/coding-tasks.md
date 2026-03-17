@@ -1,0 +1,250 @@
+# Coding Tasks — Automated Work Item Implementation
+
+Coding tasks let the bot pick up Azure DevOps work items, implement them using Claude Code CLI in an isolated git worktree, push a feature branch, and create a draft pull request — all linked back to the original work item.
+
+## Prerequisites
+
+### Azure DevOps PAT Scopes
+
+The `AZURE_DEVOPS_PAT` must have these scopes:
+
+| Scope | Required for |
+|---|---|
+| **Code (Read & Write)** | `git clone` and `git push` to feature branches |
+| **Work Items (Read & Write)** | Updating work item state and adding comments |
+| **Pull Request Threads (Read & Write)** | Creating draft pull requests via the API |
+
+If your PAT only has read access to code (sufficient for the existing DevOps integration), you need to update it or create a new one. Go to **Azure DevOps > User Settings > Personal Access Tokens**.
+
+> **Note:** Service principal authentication is not supported for coding tasks. Git clone/push requires a PAT embedded in the URL.
+
+### Docker
+
+The Docker image includes `git`, `Node.js 20`, and `@anthropic-ai/claude-code`. Cloned repos persist in the `git_repos` named Docker volume across container restarts.
+
+### Environment Variables
+
+The following are optional and have sensible defaults:
+
+| Variable | Default | Description |
+|---|---|---|
+| `CODING_REPOS_DIR` | `/app/repos` | Where cloned repos are stored |
+| `CODING_DEFAULT_TIMEOUT_MINUTES` | `15` | Max time Claude Code can run per work item |
+| `CODING_MAX_CONCURRENT` | `1` | Max parallel coding runs |
+| `CODING_ALLOWED_TOOLS` | `Edit,Write,Bash(git diff:*,git log:*,git status:*)` | Claude Code tool restrictions |
+
+## Quick Start
+
+### 1. Tag work items in Azure DevOps
+
+Add the tag `autocode` (or any tag you choose) to work items you want the bot to pick up. Only work items in `New`, `To Do`, or `Approved` state will be processed.
+
+### 2. Set up the coding task via Slack
+
+```
+@bot code add Oxiom/myRepo tag:autocode every 6h: -> #dev-channel
+```
+
+This tells the bot:
+- Watch the `myRepo` repository in the `Oxiom` project
+- Poll every 6 hours for work items tagged `autocode`
+- Post status updates to `#dev-channel`
+
+### 3. Or trigger manually
+
+```
+@bot code run code-oxiom-myrepo
+@bot code run code-oxiom-myrepo #12345
+```
+
+The first form polls for all eligible work items. The second targets a specific work item ID, bypassing the tag filter.
+
+## Slack Commands
+
+| Command | Description |
+|---|---|
+| `code add <project>/<repo> [tag:<tag>] <schedule>: [-> #channel]` | Set up a coding task |
+| `code add "My Project/My Repo" tag:autocode every 6h:` | Use quotes for names with spaces |
+| `code list` | Show all coding task configs |
+| `code run <name>` | Trigger immediate poll for eligible work items |
+| `code run <name> #12345` | Run for a specific work item (skips tag filter) |
+| `code pause <name>` | Pause scheduled polling |
+| `code resume <name>` | Resume polling |
+| `code remove <name>` | Delete coding task config |
+| `code history <name>` | Show last 10 runs with status, files, PR links |
+| `code repos` | List all repos across all projects |
+| `code repos Oxiom` | List repos in a specific project |
+
+### Schedule formats
+
+Same as scheduled tasks:
+- `every 5m`, `every 6h`, `every 2d`
+- `daily 09:00`, `weekdays 14:00`
+- `cron 0 */6 * * *`
+
+### Repos with spaces in the name
+
+Wrap the entire `project/repo` in quotes:
+
+```
+@bot code add "globalConnectivity/My Cool Repo" tag:autocode every 6h: -> #dev
+```
+
+Project aliases work as expected — if you have `AZURE_DEVOPS_PROJECT_ALIASES=Oxiom:globalConnectivity`, then:
+
+```
+@bot code add Oxiom/myRepo tag:autocode every 6h:
+```
+
+resolves `Oxiom` to `globalConnectivity` before querying Azure DevOps.
+
+## How It Works
+
+### Pipeline flow (per work item)
+
+```
+1. Query DevOps for work items with tag, state = New/To Do/Approved
+2. Set work item state → Active, add comment "Bot is working on this"
+3. Notify Slack: "Starting work on #12345: Title"
+4. git clone / git fetch the repo (shallow clone on first run)
+5. Detect the remote's default branch (main, master, develop, etc.)
+6. git worktree add -b autocode/12345-slugified-title ... origin/<default>
+7. Run Claude Code CLI inside the worktree with the work item as prompt
+8. If changes: git add + commit + push to feature branch
+9. Create draft PR targeting the default branch, linked to work item #12345
+10. Add comment on work item with PR link
+11. Clean up worktree
+12. Notify Slack with result (PR link, files changed, duration)
+13. Record run in coding_runs table
+```
+
+### Git branching strategy
+
+- The bot **always detects the remote's default branch** (`origin/HEAD`) — it never assumes `main` or `master`.
+- Each work item gets its own feature branch: `autocode/<work-item-id>-<slugified-title>`.
+- The worktree branches from `origin/<default>` so it always starts from the latest code.
+- The PR targets the default branch.
+- Feature branches are pushed with `git push <url> HEAD:refs/heads/autocode/...` — the bot never pushes to the default branch.
+
+Default branch detection uses three strategies in order:
+1. `git symbolic-ref refs/remotes/origin/HEAD` (set by `git clone`)
+2. `git remote set-head origin --auto` (queries the remote)
+3. Fallback: checks if `origin/main`, `origin/master`, or `origin/develop` exists
+
+### Work item linking
+
+PRs are linked to work items in three ways:
+
+1. **API-level link**: The `workItemRefs` parameter in the create PR API call creates a bidirectional link visible in both the PR sidebar and the work item's "Development" section.
+2. **PR description**: Contains `## Work Item #12345: Title` at the top.
+3. **Work item comment**: A comment is added to the work item with the draft PR URL.
+
+### Claude Code sandboxing
+
+Claude Code runs with restricted tools:
+
+```
+--allowedTools Edit,Write,Bash(git diff:*,git log:*,git status:*)
+```
+
+This means Claude Code can:
+- Read and edit files in the worktree
+- Create new files
+- Run `git diff`, `git log`, `git status` (read-only git)
+
+It **cannot**:
+- Run arbitrary shell commands
+- Make network requests
+- Access files outside the worktree
+- Modify git state (no `git commit`, `git push`, `git checkout`)
+
+## Safety
+
+| Concern | How it's handled |
+|---|---|
+| Default branch protection | Worktree always branches from `origin/<default>`; push only to `autocode/*` branches |
+| Credential exposure | PAT is stripped from all log output by `_sanitize_output()` |
+| Claude Code scope | `--allowedTools` restricts to file edits + read-only git |
+| Human review required | PRs are always created as **draft** |
+| Parallel safety | `asyncio.Semaphore` (default 1) prevents parallel runs |
+| Timeout | Claude Code killed after N minutes (default 15), worktree cleaned up |
+| Orphan cleanup | Stale worktrees can be cleaned up on restart |
+| Double-processing | Skips work items already `Active`/`In Progress`/`Closed`/`Done` |
+
+## Work Item Preparation Tips
+
+Write clear, specific work item descriptions for best results:
+
+**Good:**
+```
+Title: Add retry logic to sensor data upload
+
+Description:
+The upload_sensor_data() function in src/sensors/upload.py currently fails
+silently when the API returns a 5xx error. Add exponential backoff retry
+(max 3 attempts, starting at 1s delay) and log warnings on retry.
+```
+
+**Bad:**
+```
+Title: Fix the upload thing
+Description: It doesn't work sometimes
+```
+
+The bot passes the work item title and description (HTML stripped) directly to Claude Code as a prompt. More detail = better implementation.
+
+## Monitoring
+
+### Slack notifications
+
+The bot posts to the configured channel at each stage:
+- **Start**: `:robot_face: Starting work on #12345: Title`
+- **Success**: `:white_check_mark: Coding complete: #12345 Title` with branch, file count, duration, PR link
+- **No changes**: `:grey_question: No changes made: #12345 Title`
+- **Error**: `:x: Coding failed: #12345 Title` with error message
+
+### Run history
+
+```
+@bot code history code-oxiom-myrepo
+```
+
+Shows last 10 runs with status, work item ID, files changed, PR links, duration, and errors.
+
+### Database
+
+Execution history is stored in the `coding_runs` table (auto-cleaned after 30 days):
+- `task_name`, `work_item_id`, `work_item_title`
+- `status` (success / no_changes / error / skipped)
+- `branch_name`, `pr_url`, `files_changed`, `duration_seconds`
+- `claude_output` (first 5000 chars), `error_message`
+
+### Logs
+
+All git operations and pipeline steps are logged with the `src.coding.*` logger namespace. PAT tokens are sanitized from all log output.
+
+## Troubleshooting
+
+### "PAT with Code (Read & Write) scope is required"
+
+The `AZURE_DEVOPS_PAT` doesn't have the `Code (Write)` scope. Update the PAT in Azure DevOps.
+
+### "git clone failed" / "git push failed"
+
+- Check that the PAT has `Code (Read & Write)` scope.
+- Check that the repo name is spelled correctly: `@bot code repos Oxiom` to list available repos.
+- If the repo has spaces in the name, use quotes: `"Project/My Repo"`.
+
+### "No eligible work items found"
+
+- Work items must have the configured tag (default `autocode`).
+- Work items must be in `New`, `To Do`, or `Approved` state.
+- Items already in `Active`, `In Progress`, `Closed`, etc. are skipped.
+
+### Claude Code times out
+
+Increase the timeout: set `CODING_DEFAULT_TIMEOUT_MINUTES=30` in `.env`. The default is 15 minutes.
+
+### Work item state gets stuck on Active
+
+If the bot crashes mid-run, the work item may stay in `Active` state. Manually set it back to `New`/`To Do` in Azure DevOps to make it eligible again, or target it directly with `code run <name> #12345`.

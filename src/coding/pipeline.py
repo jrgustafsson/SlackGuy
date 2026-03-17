@@ -8,6 +8,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from html import unescape
+from urllib.parse import quote
 
 from sqlalchemy import delete
 
@@ -287,7 +288,7 @@ async def _run_coding(
             web_url = pr_data.get("url", "")
             if web_url and "/_apis/" in web_url:
                 base = web_url.split("/_apis/")[0]
-                pr_url = f"{base}/{config.project}/_git/{config.repo}/pullrequest/{pr_id}"
+                pr_url = f"{base}/{quote(config.project)}/_git/{quote(config.repo)}/pullrequest/{pr_id}"
             else:
                 pr_url = web_url
 

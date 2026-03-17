@@ -21,7 +21,13 @@ logger = logging.getLogger(__name__)
 _SCHED = r"(?:every|daily|weekdays|cron)\s+[^:]+(?::\d{2})?"
 
 # Parse: code add <project/repo> [tag:autocode] <schedule>: [-> #channel]
+# Supports quoted names for spaces: "My Project"/"My Repo" or "My Project/My Repo"
 _ADD_RE = re.compile(
+    rf'^code\s+add\s+"([^"]+)/([^"]+)"\s+(?:tag:(\S+)\s+)?({_SCHED}):\s*(.*)$',
+    re.IGNORECASE | re.DOTALL,
+)
+# Same but without quotes (simple names without spaces)
+_ADD_SIMPLE_RE = re.compile(
     rf"^code\s+add\s+(\S+)/(\S+)\s+(?:tag:(\S+)\s+)?({_SCHED}):\s*(.*)$",
     re.IGNORECASE | re.DOTALL,
 )
@@ -66,11 +72,11 @@ def handle_coding_task(text: str, user_id: str, channel_id: str, say, thread_ts=
         _handle_repos(cleaned, say, thread_ts)
         return
 
-    # Add
-    m = _ADD_RE.match(cleaned)
+    # Add (try quoted first for names with spaces, then simple)
+    m = _ADD_RE.match(cleaned) or _ADD_SIMPLE_RE.match(cleaned)
     if m:
-        project = m.group(1)
-        repo = m.group(2)
+        project = m.group(1).strip()
+        repo = m.group(2).strip()
         tag = m.group(3) or "autocode"
         schedule_raw = m.group(4).strip()
         rest = m.group(5).strip() if m.group(5) else ""
@@ -106,7 +112,8 @@ def handle_coding_task(text: str, user_id: str, channel_id: str, say, thread_ts=
     say(
         text=(
             "Usage:\n"
-            "• `code add <project>/<repo> [tag:<tag>] <schedule>: [-> #channel]`\n"
+            '• `code add <project>/<repo> [tag:<tag>] <schedule>: [-> #channel]`\n'
+            '• `code add "My Project/My Repo" tag:autocode every 6h:` — use quotes for spaces\n'
             "• `code list`\n"
             "• `code run <name>` — trigger immediate poll\n"
             "• `code run <name> #12345` — run for specific work item\n"
@@ -215,7 +222,8 @@ def _handle_repos(text: str, say, thread_ts):
         say(text="Azure DevOps not configured.", thread_ts=thread_ts)
         return
 
-    m = re.search(r"repos?\s+(\S+)", text, re.IGNORECASE)
+    m = re.search(r'repos?\s+"([^"]+)"', text, re.IGNORECASE) or \
+        re.search(r"repos?\s+(\S+)", text, re.IGNORECASE)
     project_filter = m.group(1) if m else None
 
     projects = (
