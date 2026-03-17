@@ -112,17 +112,19 @@ When a coding task doesn't specify a repo (or you want per-work-item routing), t
 | Priority | Method | Example |
 |---|---|---|
 | 1 | **Explicit repo in config** | `code add Oxiom/myRepo ...` → always uses `myRepo` |
-| 2 | **`repo:<name>` tag on work item** | Work item tagged `autocode, repo:frontend` → uses `frontend` |
-| 3 | **Area Path match** | Work item Area Path `Oxiom\Backend` → matches repo named `Backend` |
-| 4 | **Single-repo project** | If the project has exactly one repo, uses it automatically |
+| 2 | **`repo:<name>` tag** | Work item tagged `autocode; repo:frontend` → uses `frontend` |
+| 3 | **Tag matches repo name** | Work item tagged `autocode; iot-gateway` and repo named `iot-gateway` exists → uses it |
+| 4 | **Area Path match** | Work item Area Path `Oxiom\Backend` → matches repo named `Backend` |
+| 5 | **Single-repo project** | If the project has exactly one repo, uses it automatically |
 
-If none of these match, the work item is skipped with an error message.
+If none of these match, the work item is skipped with an error message explaining what was tried.
 
 ### Tips for multi-repo projects
 
 - **Simplest**: If your project has one repo, just use `code add Oxiom tag:autocode ...` — it auto-detects.
-- **Area paths**: Set your work item Area Paths to match repo names (e.g. `MyProject\frontend`, `MyProject\backend`) and use `code add MyProject tag:autocode ...`.
-- **Repo tags**: Add `repo:frontend` or `repo:backend` as a tag alongside `autocode` on each work item.
+- **Tag with repo name**: Tag the work item with both `autocode` and the repo name (e.g. `autocode; iot-gateway`). The bot checks all tags against available repo names.
+- **`repo:` prefix**: If a tag might be ambiguous, use the explicit `repo:frontend` format.
+- **Area paths**: Set your work item Area Paths to match repo names (e.g. `MyProject\frontend`, `MyProject\backend`).
 - **Separate configs**: Create one coding task per repo with different tags: `code add Oxiom/frontend tag:autocode-fe ...` and `code add Oxiom/backend tag:autocode-be ...`.
 
 ## End-to-End Example
@@ -135,8 +137,7 @@ Here's a complete example showing how to go from a work item to a merged PR.
 Project:     globalConnectivity (alias: Oxiom)
 Type:        Task
 Title:       Add retry logic to sensor data upload
-Tags:        autocode, repo:iot-gateway
-Area Path:   globalConnectivity\iot-gateway
+Tags:        autocode; iot-gateway
 State:       New
 
 Description:
@@ -150,7 +151,7 @@ Requirements:
 - Add unit tests in tests/test_upload.py covering retry and final failure scenarios
 ```
 
-The description tells Claude Code **exactly what to do** — which file, which function, what behavior to add, and what tests to write. The `repo:iot-gateway` tag tells the bot which repo.
+The description tells Claude Code **exactly what to do** — which file, which function, what behavior to add, and what tests to write. The `iot-gateway` tag matches the repo name in the project, so the bot knows which repo to check out. (You could also use `repo:iot-gateway` for the explicit prefix form.)
 
 ### Step 2: Set up the coding task (one-time)
 

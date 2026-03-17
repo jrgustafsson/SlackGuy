@@ -92,22 +92,47 @@ async def run_coding_pipeline(
             error_message="Coding tasks require AZURE_DEVOPS_PAT with Code (Read & Write) scope",
         )]
 
+    logger.info(
+        "Coding pipeline '%s': starting (project=%s, repo=%s, tag=%s)",
+        config.name, config.project, config.repo or "(auto-detect)", config.tag,
+    )
+
     client = DevOpsClient(devops_config)
     await client.authenticate()
 
     try:
         if specific_work_item_id:
+            logger.info("Coding pipeline '%s': fetching specific WI #%d", config.name, specific_work_item_id)
             work_items = [await client.get_work_item_detail(config.project, specific_work_item_id)]
         else:
             work_items = await _find_eligible_work_items(client, config)
 
         if not work_items:
-            logger.info("Coding pipeline '%s': no eligible work items", config.name)
+            logger.info("Coding pipeline '%s': no eligible work items found", config.name)
             return []
 
+        logger.info("Coding pipeline '%s': %d eligible work item(s)", config.name, len(work_items))
         results = []
         for wi in work_items:
+            wi_id = wi.get("id", 0)
+            wi_fields = wi.get("fields", {})
+            logger.info(
+                "Coding pipeline '%s': processing WI #%d '%s' (state=%s, tags=%s, area=%s)",
+                config.name, wi_id,
+                wi_fields.get("System.Title", "?"),
+                wi_fields.get("System.State", "?"),
+                wi_fields.get("System.Tags", ""),
+                wi_fields.get("System.AreaPath", ""),
+            )
             result = await _process_work_item(config, wi, client, devops_config, slack_client)
+            logger.info(
+                "Coding pipeline '%s': WI #%d result — status=%s, repo=%s, branch=%s, "
+                "files=%d, duration=%ds, pr=%s, error=%s",
+                config.name, result.work_item_id, result.status,
+                result.branch_name.split("/")[0] if "/" in result.branch_name else "?",
+                result.branch_name, result.files_changed, result.duration_seconds,
+                result.pr_url or "(none)", result.error_message or "(none)",
+            )
             results.append(result)
             await _record_run(config.name, result)
 
@@ -152,12 +177,15 @@ async def _resolve_repo(
 
     Resolution order:
     1. config.repo — if the coding task was set up with an explicit repo
-    2. "repo:<name>" tag on the work item
-    3. Area path match — last segment of AreaPath matched against repo names
-    4. Single-repo project — if the project has exactly one repo, use it
+    2. "repo:<name>" tag on the work item (explicit prefix)
+    3. Tag-as-repo — any work item tag that matches a repo name (case-insensitive)
+    4. Area path match — last segment of AreaPath matched against repo names
+    5. Single-repo project — if the project has exactly one repo, use it
 
     Returns the repo name, or None if it can't be determined.
     """
+    wi_id = work_item.get("id", 0)
+
     # 1. Explicit repo in config
     if config.repo:
         return config.repo
@@ -166,17 +194,18 @@ async def _resolve_repo(
     tags_raw = fields.get("System.Tags", "")
     area_path = fields.get("System.AreaPath", "")
 
-    # 2. "repo:<name>" tag on the work item
-    if tags_raw:
-        for tag in tags_raw.split(";"):
-            tag = tag.strip()
-            if tag.lower().startswith("repo:"):
-                repo_name = tag[5:].strip()
-                if repo_name:
-                    logger.info("WI #%d: repo from tag: %s", work_item.get("id"), repo_name)
-                    return repo_name
+    # Parse tags once (Azure DevOps separates with semicolons)
+    wi_tags = [t.strip() for t in tags_raw.split(";") if t.strip()] if tags_raw else []
 
-    # Fetch available repos for matching
+    # 2. "repo:<name>" tag on the work item (explicit prefix)
+    for tag in wi_tags:
+        if tag.lower().startswith("repo:"):
+            repo_name = tag[5:].strip()
+            if repo_name:
+                logger.info("WI #%d: repo from 'repo:' tag: %s", wi_id, repo_name)
+                return repo_name
+
+    # Fetch available repos for matching (needed for steps 3-5)
     try:
         repos = await devops_client.list_repositories(config.project)
         repo_names = [r.get("name", "") for r in repos]
@@ -184,22 +213,33 @@ async def _resolve_repo(
         logger.warning("Could not list repos for project %s", config.project)
         return None
 
-    # 3. Area path match — e.g. "Oxiom\Backend" matches repo "Backend"
+    repo_names_lower = {name.lower(): name for name in repo_names}
+
+    # 3. Tag-as-repo — any tag that matches a repo name
+    #    e.g. work item tagged "autocode, iot-gateway" and repo named "iot-gateway"
+    for tag in wi_tags:
+        tag_lower = tag.lower()
+        if tag_lower in repo_names_lower:
+            matched = repo_names_lower[tag_lower]
+            logger.info("WI #%d: repo from tag matching repo name: %s", wi_id, matched)
+            return matched
+
+    # 4. Area path match — e.g. "Oxiom\Backend" matches repo "Backend"
     if area_path and "\\" in area_path:
         area_leaf = area_path.rsplit("\\", 1)[-1].strip()
-        for name in repo_names:
-            if name.lower() == area_leaf.lower():
-                logger.info("WI #%d: repo from area path '%s': %s", work_item.get("id"), area_path, name)
-                return name
+        if area_leaf.lower() in repo_names_lower:
+            matched = repo_names_lower[area_leaf.lower()]
+            logger.info("WI #%d: repo from area path '%s': %s", wi_id, area_path, matched)
+            return matched
 
-    # 4. Single-repo project
+    # 5. Single-repo project
     if len(repo_names) == 1:
-        logger.info("WI #%d: single repo in project: %s", work_item.get("id"), repo_names[0])
+        logger.info("WI #%d: single repo in project: %s", wi_id, repo_names[0])
         return repo_names[0]
 
     logger.warning(
         "WI #%d: could not determine repo (area=%s, tags=%s, %d repos in project)",
-        work_item.get("id"), area_path, tags_raw, len(repo_names),
+        wi_id, area_path, tags_raw, len(repo_names),
     )
     return None
 
@@ -225,17 +265,22 @@ async def _process_work_item(
     # Resolve which repo to use
     repo = await _resolve_repo(config, work_item, devops_client)
     if not repo:
+        error_msg = (
+            f"Could not determine repo for WI #{wi_id}. "
+            f"Tags: '{fields.get('System.Tags', '')}', "
+            f"AreaPath: '{fields.get('System.AreaPath', '')}'. "
+            "Fix: add a tag matching a repo name, use 'repo:<name>' tag, "
+            "set Area Path to match a repo, or specify repo in the coding task config."
+        )
+        logger.warning("WI #%d: %s", wi_id, error_msg)
         return PipelineResult(
             status="error",
             work_item_id=wi_id,
             work_item_title=title,
-            error_message=(
-                "Could not determine which repo to use. "
-                "Set repo explicitly in the coding task config, "
-                "or add a 'repo:<name>' tag to the work item, "
-                "or set the Area Path to match a repo name."
-            ),
+            error_message=error_msg,
         )
+
+    logger.info("WI #%d: resolved repo '%s', branch will be '%s'", wi_id, repo, branch)
 
     # Notify Slack
     if slack_client and config.target_channel:
@@ -297,24 +342,32 @@ async def _run_coding(
     pat = devops_config.pat
     org = devops_config.organization
 
-    # Clone/fetch repo
+    # Step 1: Clone/fetch repo
+    logger.info("WI #%d [step 1/7]: cloning/fetching repo %s/%s", wi_id, config.project, repo)
     repo_dir = await ensure_repo_cloned(config.project, repo, pat, org)
 
-    # Detect the remote default branch (main, master, develop, etc.)
+    # Step 2: Detect the remote default branch
+    logger.info("WI #%d [step 2/7]: detecting default branch", wi_id)
     default_branch = await get_default_branch(repo_dir)
-    logger.info("WI #%d: using default branch '%s'", wi_id, default_branch)
+    logger.info("WI #%d: default branch = '%s'", wi_id, default_branch)
 
-    # Create worktree branching from the default branch
+    # Step 3: Create worktree
+    logger.info("WI #%d [step 3/7]: creating worktree for branch '%s' from origin/%s", wi_id, branch, default_branch)
     worktree_dir = await create_worktree(repo_dir, branch, f"origin/{default_branch}")
 
     try:
-        # Build prompt
+        # Step 4: Run Claude Code
         prompt = _build_prompt(wi_id, title, description)
-
-        # Run Claude Code
+        logger.info("WI #%d [step 4/7]: running Claude Code (prompt=%d chars, cwd=%s)", wi_id, len(prompt), worktree_dir)
         coding_result: CodingResult = await run_claude_code(worktree_dir, prompt)
 
+        logger.info(
+            "WI #%d: Claude Code finished — success=%s, exit=%d, duration=%ds, stdout=%d chars, stderr=%d chars",
+            wi_id, coding_result.success, coding_result.exit_code,
+            coding_result.duration_seconds, len(coding_result.stdout), len(coding_result.stderr),
+        )
         if not coding_result.success:
+            logger.warning("WI #%d: Claude Code failed. stderr: %s", wi_id, coding_result.stderr[:500])
             return PipelineResult(
                 status="error",
                 work_item_id=wi_id,
@@ -324,7 +377,8 @@ async def _run_coding(
                 error_message=coding_result.stderr[:500] or f"Exit code {coding_result.exit_code}",
             )
 
-        # Commit and push
+        # Step 5: Commit and push
+        logger.info("WI #%d [step 5/7]: committing and pushing to branch '%s'", wi_id, branch)
         files_changed = await commit_and_push(
             worktree_dir, branch,
             f"autocode: {title} (#{wi_id})",
@@ -332,6 +386,7 @@ async def _run_coding(
         )
 
         if files_changed == 0:
+            logger.info("WI #%d: no file changes after Claude Code run", wi_id)
             return PipelineResult(
                 status="no_changes",
                 work_item_id=wi_id,
@@ -340,7 +395,10 @@ async def _run_coding(
                 claude_output=coding_result.stdout[:2000],
             )
 
-        # Create draft PR
+        logger.info("WI #%d: pushed %d file(s) to branch '%s'", wi_id, files_changed, branch)
+
+        # Step 6: Create draft PR
+        logger.info("WI #%d [step 6/7]: creating draft PR '%s' -> '%s'", wi_id, branch, default_branch)
         repos = await devops_client.list_repositories(config.project)
         repo_id = None
         for r in repos:
@@ -349,6 +407,8 @@ async def _run_coding(
                 break
 
         pr_url = ""
+        if not repo_id:
+            logger.warning("WI #%d: could not find repo ID for '%s' — PR not created", wi_id, repo)
         if repo_id:
             pr_data = await devops_client.create_pull_request(
                 project=config.project,
@@ -369,7 +429,10 @@ async def _run_coding(
             else:
                 pr_url = web_url
 
-            # Comment on work item with PR link
+            logger.info("WI #%d: draft PR created — id=%s, url=%s", wi_id, pr_id, pr_url)
+
+            # Step 7: Comment on work item with PR link
+            logger.info("WI #%d [step 7/7]: commenting PR link on work item", wi_id)
             try:
                 await devops_client.update_work_item(
                     config.project, wi_id,
