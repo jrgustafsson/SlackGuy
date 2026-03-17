@@ -436,7 +436,9 @@ async def _run_coding(
             coding_result.duration_seconds, len(coding_result.stdout), len(coding_result.stderr),
         )
         if not coding_result.success:
-            logger.warning("WI #%d: Claude Code failed. stderr: %s", wi_id, coding_result.stderr[:500])
+            logger.warning("WI #%d: Claude Code failed. stdout: %s", wi_id, coding_result.stdout[:1000])
+            if coding_result.stderr:
+                logger.warning("WI #%d: Claude Code stderr: %s", wi_id, coding_result.stderr[:500])
             return PipelineResult(
                 status="error",
                 work_item_id=wi_id,

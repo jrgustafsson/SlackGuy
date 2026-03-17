@@ -483,6 +483,11 @@ class DevOpsClient:
             params={"api-version": API_VERSION},
             headers={"Content-Type": "application/json-patch+json"},
         )
+        if resp.status_code >= 400:
+            logger.warning(
+                "update_work_item #%d failed (%d): %s",
+                work_item_id, resp.status_code, resp.text[:500],
+            )
         resp.raise_for_status()
         return resp.json()
 
