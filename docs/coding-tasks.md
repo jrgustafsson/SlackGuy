@@ -4,9 +4,11 @@ Coding tasks let the bot pick up Azure DevOps work items, implement them using C
 
 ## Prerequisites
 
-### 1. Azure DevOps PAT Scopes
+### 1. Azure DevOps Authentication
 
-The `AZURE_DEVOPS_PAT` must have these scopes:
+Coding tasks use the **same Azure DevOps credentials** as the rest of the bot. Both auth methods work:
+
+**Option A: PAT** (`AZURE_DEVOPS_PAT`) — PAT is embedded in the git clone URL. Must have these scopes:
 
 | Scope | Required for |
 |---|---|
@@ -14,9 +16,9 @@ The `AZURE_DEVOPS_PAT` must have these scopes:
 | **Work Items (Read & Write)** | Updating work item state and adding comments |
 | **Pull Request Threads (Read & Write)** | Creating draft pull requests via the API |
 
-If your PAT only has read access to code (sufficient for the existing DevOps integration), you need to update it or create a new one. Go to **Azure DevOps > User Settings > Personal Access Tokens**.
+**Option B: Service principal** (`AZURE_DEVOPS_TENANT_ID` + `CLIENT_ID` + `CLIENT_SECRET`) — The bot acquires a bearer token via MSAL and passes it to git via `http.extraHeader`. This is the same service principal already used for reading repos, wikis, and work items. Ensure it has **Code (Read & Write)** permission in the Azure DevOps project settings.
 
-> **Note:** Service principal authentication is not supported for coding tasks. Git clone/push requires a PAT embedded in the URL.
+> **No extra configuration needed** — if your bot already reads from Azure DevOps, the same credentials work for coding tasks. The only requirement is that the account has write access to code (push branches, create PRs).
 
 ### 2. Claude Code Authentication
 
@@ -456,9 +458,17 @@ Sessions expire after a few weeks. If coding tasks start failing after working p
 
 Check that `ANTHROPIC_API_KEY` is set in `.env` and the container has it: `docker exec <bot-container> env | grep ANTHROPIC`
 
-### "PAT with Code (Read & Write) scope is required"
+### "Git auth: no credentials available"
 
-The `AZURE_DEVOPS_PAT` doesn't have the `Code (Write)` scope. Update the PAT in Azure DevOps.
+Neither PAT nor service principal is configured. Set `AZURE_DEVOPS_PAT` or the service principal env vars (`AZURE_DEVOPS_TENANT_ID` + `CLIENT_ID` + `CLIENT_SECRET`).
+
+### "Git auth: service principal token acquisition failed"
+
+The service principal credentials are invalid or the app doesn't have the right permissions. Check the Azure AD app registration and ensure it has API permission for Azure DevOps (`499b84ac-...`).
+
+### git push rejected / permission denied
+
+The account (PAT or service principal) doesn't have **Code (Write)** permission. In Azure DevOps: Project Settings > Repositories > Security — grant the account "Contribute" and "Create branch" on the repo.
 
 ### "git clone failed" / "git push failed"
 

@@ -1,29 +1,69 @@
-"""Git operations for coding tasks — clone, worktree, commit, push."""
+"""Git operations for coding tasks — clone, worktree, commit, push.
+
+Supports two Azure DevOps auth methods for git:
+  - PAT: embedded in clone/push URL (https://<pat>@dev.azure.com/...)
+  - Service principal / bearer token: passed via git -c http.extraHeader
+"""
 
 import asyncio
+import base64
 import logging
 import os
 import re
+from dataclasses import dataclass
 from urllib.parse import quote
 
 from src.config import settings
 
 logger = logging.getLogger(__name__)
 
-_PAT_RE = re.compile(r"(https?://)([^@]+)(@dev\.azure\.com)")
+_SECRET_RE = re.compile(
+    r"(https?://)([^@]+)(@dev\.azure\.com)"  # PAT in URL
+    r"|"
+    r"(Bearer\s+\S+)"  # Bearer token in header
+    r"|"
+    r"(Basic\s+\S+)"  # Basic auth
+)
+
+
+@dataclass
+class GitCredentials:
+    """Credentials for git clone/push. Supports PAT and bearer token."""
+    org: str
+    auth_method: str  # "pat" or "bearer"
+    pat: str = ""
+    bearer_token: str = ""
+
+    def clone_url(self, project: str, repo: str) -> str:
+        """Build the clone URL."""
+        if self.auth_method == "pat" and self.pat:
+            return f"https://{self.pat}@dev.azure.com/{quote(self.org)}/{quote(project)}/_git/{quote(repo)}"
+        # For bearer, use plain URL — auth goes via http.extraHeader
+        return f"https://dev.azure.com/{quote(self.org)}/{quote(project)}/_git/{quote(repo)}"
+
+    def git_auth_args(self) -> list[str]:
+        """Return git -c args needed for authentication (empty for PAT-in-URL)."""
+        if self.auth_method == "bearer" and self.bearer_token:
+            return ["-c", f"http.extraHeader=Authorization: Bearer {self.bearer_token}"]
+        return []
 
 
 def _sanitize_output(text: str) -> str:
-    """Remove PAT tokens from log output."""
-    return _PAT_RE.sub(r"\1***\3", text)
+    """Remove secrets (PATs, tokens) from log output."""
+    return _SECRET_RE.sub(lambda m: "***" if not m.group(1) else f"{m.group(1)}***{m.group(3)}", text)
 
 
 async def _run_git(
-    args: list[str], cwd: str, timeout: int = 120
+    args: list[str], cwd: str, timeout: int = 120,
+    creds: GitCredentials | None = None,
 ) -> tuple[int, str, str]:
     """Run a git command as async subprocess. Returns (returncode, stdout, stderr)."""
-    cmd = ["git"] + args
-    logger.info("git %s (cwd=%s)", " ".join(args[:4]), cwd)
+    # Prepend auth args if using bearer token
+    auth_args = creds.git_auth_args() if creds else []
+    cmd = ["git"] + auth_args + args
+    # Log without secrets
+    log_args = [a for a in args[:4] if not a.startswith("http")]
+    logger.info("git %s (cwd=%s, auth=%s)", " ".join(log_args), cwd, creds.auth_method if creds else "none")
 
     proc = await asyncio.create_subprocess_exec(
         *cmd,
@@ -50,11 +90,6 @@ async def _run_git(
     return proc.returncode, stdout, stderr
 
 
-def _clone_url(org: str, project: str, repo: str, pat: str) -> str:
-    """Build authenticated clone URL. Encodes spaces for repo/project names."""
-    return f"https://{pat}@dev.azure.com/{quote(org)}/{quote(project)}/_git/{quote(repo)}"
-
-
 def _safe_dirname(name: str) -> str:
     """Make a filesystem-safe directory name (replace spaces with underscores)."""
     return re.sub(r"[^\w.-]+", "_", name).strip("_")
@@ -69,31 +104,32 @@ def _worktree_dir(repo_dir: str, branch_name: str) -> str:
 
 
 async def ensure_repo_cloned(
-    project: str, repo: str, pat: str, org: str
+    project: str, repo: str, creds: GitCredentials,
 ) -> str:
     """Clone repo if missing, fetch if exists. Returns repo directory path."""
     repo_dir = _repo_dir(project, repo)
 
     if os.path.isdir(os.path.join(repo_dir, ".git")):
         logger.info("Repo exists, fetching: %s/%s", project, repo)
-        rc, _, stderr = await _run_git(["fetch", "--all", "--prune"], cwd=repo_dir)
+        rc, _, stderr = await _run_git(["fetch", "--all", "--prune"], cwd=repo_dir, creds=creds)
         if rc != 0:
             raise RuntimeError(f"git fetch failed: {stderr[:300]}")
         return repo_dir
 
     os.makedirs(os.path.dirname(repo_dir), exist_ok=True)
-    url = _clone_url(org, project, repo, pat)
-    logger.info("Cloning %s/%s (shallow)", project, repo)
+    url = creds.clone_url(project, repo)
+    logger.info("Cloning %s/%s (shallow, auth=%s)", project, repo, creds.auth_method)
     rc, _, stderr = await _run_git(
         ["clone", "--depth", "1", url, repo_dir],
         cwd=os.path.dirname(repo_dir),
         timeout=300,
+        creds=creds,
     )
     if rc != 0:
         raise RuntimeError(f"git clone failed: {_sanitize_output(stderr[:300])}")
 
     # Unshallow so worktrees work properly
-    await _run_git(["fetch", "--unshallow"], cwd=repo_dir, timeout=300)
+    await _run_git(["fetch", "--unshallow"], cwd=repo_dir, timeout=300, creds=creds)
     return repo_dir
 
 
@@ -163,8 +199,8 @@ async def create_worktree(
 
 
 async def commit_and_push(
-    worktree_dir: str, branch: str, message: str, pat: str, org: str,
-    project: str, repo: str,
+    worktree_dir: str, branch: str, message: str,
+    creds: GitCredentials, project: str, repo: str,
 ) -> int:
     """Stage all changes, commit, and push. Returns number of files changed."""
     # Stage all
@@ -201,12 +237,13 @@ async def commit_and_push(
     if rc != 0:
         raise RuntimeError(f"git commit failed: {stderr[:300]}")
 
-    # Push
-    push_url = _clone_url(org, project, repo, pat)
+    # Push — use authenticated URL for PAT, or plain URL + header for bearer
+    push_url = creds.clone_url(project, repo)
     rc, _, stderr = await _run_git(
         ["push", push_url, f"HEAD:refs/heads/{branch}"],
         cwd=worktree_dir,
         timeout=120,
+        creds=creds,
     )
     if rc != 0:
         raise RuntimeError(f"git push failed: {_sanitize_output(stderr[:300])}")

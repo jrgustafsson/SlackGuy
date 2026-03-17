@@ -14,6 +14,7 @@ from sqlalchemy import delete
 
 from src.coding.config import CodingTaskConfig
 from src.coding.git_ops import (
+    GitCredentials,
     cleanup_worktree,
     commit_and_push,
     create_worktree,
@@ -28,7 +29,48 @@ from src.db.models import CodingRun
 logger = logging.getLogger(__name__)
 
 _HISTORY_RETENTION_DAYS = 30
+_DEVOPS_RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798"
 _semaphore: asyncio.Semaphore | None = None
+
+
+async def _build_git_credentials(devops_config) -> GitCredentials:
+    """Build GitCredentials from the DevOps config.
+
+    PAT: embedded in clone URL (simple, works everywhere).
+    Service principal: acquire a bearer token via MSAL, pass via git http.extraHeader.
+    """
+    org = devops_config.organization
+
+    if devops_config.auth_method == "pat" and devops_config.pat:
+        logger.info("Git auth: using PAT")
+        return GitCredentials(org=org, auth_method="pat", pat=devops_config.pat)
+
+    if devops_config.auth_method == "service_principal":
+        import msal
+
+        logger.info("Git auth: acquiring bearer token via service principal")
+        app = msal.ConfidentialClientApplication(
+            client_id=devops_config.client_id,
+            client_credential=devops_config.client_secret,
+            authority=f"https://login.microsoftonline.com/{devops_config.tenant_id}",
+        )
+        result = app.acquire_token_for_client(
+            scopes=[f"{_DEVOPS_RESOURCE}/.default"]
+        )
+        if "access_token" not in result:
+            error = result.get("error_description", result.get("error", "Unknown"))
+            raise RuntimeError(f"Git auth: service principal token acquisition failed: {error}")
+
+        logger.info("Git auth: bearer token acquired")
+        return GitCredentials(
+            org=org, auth_method="bearer", bearer_token=result["access_token"],
+        )
+
+    raise RuntimeError(
+        "Git auth: no credentials available. "
+        "Set AZURE_DEVOPS_PAT or configure service principal "
+        "(AZURE_DEVOPS_TENANT_ID + CLIENT_ID + CLIENT_SECRET)."
+    )
 
 
 def _get_semaphore() -> asyncio.Semaphore:
@@ -84,13 +126,6 @@ async def run_coding_pipeline(
     if not devops_config:
         logger.warning("Coding pipeline: Azure DevOps not configured")
         return [PipelineResult(status="error", error_message="Azure DevOps not configured")]
-
-    if not devops_config.pat:
-        logger.warning("Coding pipeline: PAT required for git clone/push (service principal not supported for git)")
-        return [PipelineResult(
-            status="error",
-            error_message="Coding tasks require AZURE_DEVOPS_PAT with Code (Read & Write) scope",
-        )]
 
     logger.info(
         "Coding pipeline '%s': starting (project=%s, repo=%s, tag=%s)",
@@ -339,12 +374,14 @@ async def _run_coding(
     devops_config,
 ) -> PipelineResult:
     """Core coding: clone, worktree, run Claude Code, commit, PR."""
-    pat = devops_config.pat
     org = devops_config.organization
 
+    # Build git credentials from DevOps config (PAT or service principal bearer token)
+    creds = await _build_git_credentials(devops_config)
+
     # Step 1: Clone/fetch repo
-    logger.info("WI #%d [step 1/7]: cloning/fetching repo %s/%s", wi_id, config.project, repo)
-    repo_dir = await ensure_repo_cloned(config.project, repo, pat, org)
+    logger.info("WI #%d [step 1/7]: cloning/fetching repo %s/%s (auth=%s)", wi_id, config.project, repo, creds.auth_method)
+    repo_dir = await ensure_repo_cloned(config.project, repo, creds)
 
     # Step 2: Detect the remote default branch
     logger.info("WI #%d [step 2/7]: detecting default branch", wi_id)
@@ -382,7 +419,7 @@ async def _run_coding(
         files_changed = await commit_and_push(
             worktree_dir, branch,
             f"autocode: {title} (#{wi_id})",
-            pat, org, config.project, repo,
+            creds, config.project, repo,
         )
 
         if files_changed == 0:
