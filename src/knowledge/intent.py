@@ -203,7 +203,7 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
         ],
         "description": "Manage coding tasks (pick up DevOps work items, run Claude Code, create PRs)",
         "examples": [
-            "code add Oxiom/myRepo tag:autocode every 6h:",
+            "code add Oxiom/myRepo tag:autocode every 6h",
             "code list",
             "code run my-task",
             "code run my-task #12345",

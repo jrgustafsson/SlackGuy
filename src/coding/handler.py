@@ -20,20 +20,21 @@ logger = logging.getLogger(__name__)
 # Schedule fragment (reuse from tasks)
 _SCHED = r"(?:every|daily|weekdays|cron)\s+[^:]+(?::\d{2})?"
 
-# Parse: code add <project/repo> [tag:autocode] <schedule>: [-> #channel]
+# Parse: code add <project/repo> [tag:autocode] <schedule> [-> #channel]
 # Supports quoted names for spaces: "My Project"/"My Repo" or "My Project/My Repo"
+# Trailing colon after schedule is optional.
 _ADD_RE = re.compile(
-    rf'^code\s+add\s+"([^"]+)/([^"]+)"\s+(?:tag:(\S+)\s+)?({_SCHED}):\s*(.*)$',
+    rf'^code\s+add\s+"([^"]+)/([^"]+)"\s+(?:tag:(\S+)\s+)?({_SCHED}):?\s*(.*)$',
     re.IGNORECASE | re.DOTALL,
 )
 # Same but without quotes (simple names without spaces)
 _ADD_SIMPLE_RE = re.compile(
-    rf"^code\s+add\s+(\S+)/(\S+)\s+(?:tag:(\S+)\s+)?({_SCHED}):\s*(.*)$",
+    rf"^code\s+add\s+(\S+)/(\S+)\s+(?:tag:(\S+)\s+)?({_SCHED}):?\s*(.*)$",
     re.IGNORECASE | re.DOTALL,
 )
 # Project-only variant (no repo — auto-detect from work item)
 _ADD_PROJECT_RE = re.compile(
-    rf"^code\s+add\s+(\S+)\s+(?:tag:(\S+)\s+)?({_SCHED}):\s*(.*)$",
+    rf"^code\s+add\s+(\S+)\s+(?:tag:(\S+)\s+)?({_SCHED}):?\s*(.*)$",
     re.IGNORECASE | re.DOTALL,
 )
 # Parse: code <action> <name> [#id]
@@ -130,9 +131,9 @@ def handle_coding_task(text: str, user_id: str, channel_id: str, say, thread_ts=
     say(
         text=(
             "Usage:\n"
-            '• `code add <project>/<repo> [tag:<tag>] <schedule>: [-> #channel]`\n'
-            '• `code add <project> tag:autocode every 6h:` — auto-detect repo from work item\n'
-            '• `code add "My Project/My Repo" tag:autocode every 6h:` — quotes for spaces\n'
+            '• `code add <project>/<repo> [tag:<tag>] <schedule> [-> #channel]`\n'
+            '• `code add <project> tag:autocode every 6h` — auto-detect repo from work item\n'
+            '• `code add "My Project/My Repo" tag:autocode every 6h` — quotes for spaces\n'
             "• `code list`\n"
             "• `code run <name>` — trigger immediate poll\n"
             "• `code run <name> #12345` — run for specific work item\n"

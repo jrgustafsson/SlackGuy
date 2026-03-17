@@ -322,8 +322,8 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                 "text": (
                     f"*:robot_face: Coding Tasks (Claude Code)*\n"
                     f"Pick up Azure DevOps work items and auto-implement with Claude Code:\n"
-                    f"• `{mention} code add Oxiom/myRepo tag:autocode every 6h: -> #dev`\n"
-                    f"• `{mention} code add Oxiom tag:autocode every 6h:` — auto-detect repo from work item\n"
+                    f"• `{mention} code add Oxiom/myRepo tag:autocode every 6h -> #dev`\n"
+                    f"• `{mention} code add Oxiom tag:autocode every 6h` — auto-detect repo from work item\n"
                     f"• `{mention} code list` / `{mention} code run <name>` / `{mention} code run <name> #12345`\n"
                     f"• `{mention} code pause/resume/remove <name>`\n"
                     f"• `{mention} code history <name>` / `{mention} code repos [project]`\n"
