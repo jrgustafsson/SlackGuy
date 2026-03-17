@@ -17,7 +17,7 @@ CONFIG_KEY_PREFIX = "coding_task:"
 class CodingTaskConfig:
     name: str
     project: str  # Azure DevOps project (resolved name)
-    repo: str  # Repository name
+    repo: str  # Repository name ("" = auto-detect from work item)
     tag: str  # Work item tag to filter on (e.g. "autocode")
     schedule_raw: str  # original string e.g. "every 6h"
     schedule_type: str  # "interval" or "cron"
@@ -34,7 +34,9 @@ def _slugify(text: str) -> str:
 
 
 def generate_task_name(project: str, repo: str) -> str:
-    return _slugify(f"code-{project}-{repo}")
+    if repo:
+        return _slugify(f"code-{project}-{repo}")
+    return _slugify(f"code-{project}")
 
 
 def _serialize(config: CodingTaskConfig) -> str:

@@ -82,14 +82,19 @@ Add the tag `autocode` (or any tag you choose) to work items you want the bot to
 
 ### 2. Set up the coding task via Slack
 
+**Option A: Explicit repo** — use when you know which repo the work goes to:
+
 ```
 @bot code add Oxiom/myRepo tag:autocode every 6h: -> #dev-channel
 ```
 
-This tells the bot:
-- Watch the `myRepo` repository in the `Oxiom` project
-- Poll every 6 hours for work items tagged `autocode`
-- Post status updates to `#dev-channel`
+**Option B: Auto-detect repo** — use when a project has multiple repos:
+
+```
+@bot code add Oxiom tag:autocode every 6h: -> #dev-channel
+```
+
+When no repo is specified, the bot determines the repo per work item (see [Repo resolution](#repo-resolution) below).
 
 ### 3. Or trigger manually
 
@@ -99,6 +104,111 @@ This tells the bot:
 ```
 
 The first form polls for all eligible work items. The second targets a specific work item ID, bypassing the tag filter.
+
+## Repo Resolution
+
+When a coding task doesn't specify a repo (or you want per-work-item routing), the bot determines the correct repo using this priority order:
+
+| Priority | Method | Example |
+|---|---|---|
+| 1 | **Explicit repo in config** | `code add Oxiom/myRepo ...` → always uses `myRepo` |
+| 2 | **`repo:<name>` tag on work item** | Work item tagged `autocode, repo:frontend` → uses `frontend` |
+| 3 | **Area Path match** | Work item Area Path `Oxiom\Backend` → matches repo named `Backend` |
+| 4 | **Single-repo project** | If the project has exactly one repo, uses it automatically |
+
+If none of these match, the work item is skipped with an error message.
+
+### Tips for multi-repo projects
+
+- **Simplest**: If your project has one repo, just use `code add Oxiom tag:autocode ...` — it auto-detects.
+- **Area paths**: Set your work item Area Paths to match repo names (e.g. `MyProject\frontend`, `MyProject\backend`) and use `code add MyProject tag:autocode ...`.
+- **Repo tags**: Add `repo:frontend` or `repo:backend` as a tag alongside `autocode` on each work item.
+- **Separate configs**: Create one coding task per repo with different tags: `code add Oxiom/frontend tag:autocode-fe ...` and `code add Oxiom/backend tag:autocode-be ...`.
+
+## End-to-End Example
+
+Here's a complete example showing how to go from a work item to a merged PR.
+
+### Step 1: Create a well-written work item in Azure DevOps
+
+```
+Project:     globalConnectivity (alias: Oxiom)
+Type:        Task
+Title:       Add retry logic to sensor data upload
+Tags:        autocode, repo:iot-gateway
+Area Path:   globalConnectivity\iot-gateway
+State:       New
+
+Description:
+The upload_sensor_data() function in src/sensors/upload.py currently fails
+silently when the API returns a 5xx error.
+
+Requirements:
+- Add exponential backoff retry with max 3 attempts, starting at 1 second delay
+- Log a warning on each retry with the attempt number and error status code
+- After all retries exhausted, raise a SensorUploadError with the last status code
+- Add unit tests in tests/test_upload.py covering retry and final failure scenarios
+```
+
+The description tells Claude Code **exactly what to do** — which file, which function, what behavior to add, and what tests to write. The `repo:iot-gateway` tag tells the bot which repo.
+
+### Step 2: Set up the coding task (one-time)
+
+```
+@bot code add Oxiom tag:autocode every 6h: -> #dev-oxiom
+```
+
+This creates a task named `code-globalconnectivity` that polls every 6 hours.
+
+### Step 3: What happens automatically
+
+The bot picks up the work item and posts to `#dev-oxiom`:
+
+```
+🤖 Starting work on #12345: Add retry logic to sensor data upload
+   Repo: globalConnectivity/iot-gateway
+```
+
+Behind the scenes:
+1. Work item #12345 state → `Active`, comment added
+2. `git clone`/`fetch` the `iot-gateway` repo
+3. Detect default branch (e.g. `main`)
+4. `git worktree add -b autocode/12345-add-retry-logic ... origin/main`
+5. Claude Code runs in the worktree:
+   - Reads `src/sensors/upload.py` to understand current code
+   - Adds retry logic with exponential backoff
+   - Creates `tests/test_upload.py` with test cases
+   - Runs `pytest tests/test_upload.py` to verify
+   - Fixes any test failures
+6. `git add -A && git commit -m "autocode: Add retry logic to sensor data upload (#12345)"`
+7. `git push` to branch `autocode/12345-add-retry-logic`
+8. Creates **draft PR** targeting `main`, linked to work item #12345
+9. Comments on work item with PR URL
+10. Cleans up worktree
+
+Result posted to Slack:
+
+```
+✅ Coding complete: #12345 Add retry logic to sensor data upload
+   Branch: autocode/12345-add-retry-logic | Files: 2 | Duration: 47s
+   Draft PR: https://dev.azure.com/org/globalConnectivity/_git/iot-gateway/pullrequest/789
+```
+
+### Step 4: Human review
+
+The PR is a **draft** — it won't merge automatically. A developer:
+1. Reviews the code changes in the PR
+2. Checks that tests pass in CI
+3. Marks the PR as ready and approves
+4. Merges
+
+### Or trigger it manually
+
+Skip the polling schedule and run for a specific work item:
+
+```
+@bot code run code-globalconnectivity #12345
+```
 
 ## Slack Commands
 

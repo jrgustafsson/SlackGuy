@@ -323,7 +323,7 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                     f"*:robot_face: Coding Tasks (Claude Code)*\n"
                     f"Pick up Azure DevOps work items and auto-implement with Claude Code:\n"
                     f"• `{mention} code add Oxiom/myRepo tag:autocode every 6h: -> #dev`\n"
-                    f'• `{mention} code add "My Project/My Repo" tag:autocode every 6h:` — quotes for spaces\n'
+                    f"• `{mention} code add Oxiom tag:autocode every 6h:` — auto-detect repo from work item\n"
                     f"• `{mention} code list` / `{mention} code run <name>` / `{mention} code run <name> #12345`\n"
                     f"• `{mention} code pause/resume/remove <name>`\n"
                     f"• `{mention} code history <name>` / `{mention} code repos [project]`\n"
@@ -657,9 +657,10 @@ def coding_task_list_blocks(tasks) -> list[dict]:
 
     for t in tasks:
         status = ":pause_button: Paused" if t.is_paused else ":large_green_circle: Active"
+        repo_display = f"{t.project}/{t.repo}" if t.repo else f"{t.project} (auto-detect)"
         text = (
             f"*{t.name}* — {status}\n"
-            f"Repo: {t.project}/{t.repo} | Tag: {t.tag}\n"
+            f"Repo: {repo_display} | Tag: {t.tag}\n"
             f"Schedule: {t.schedule_raw}\n"
             f"Channel: <#{t.target_channel}>"
         )

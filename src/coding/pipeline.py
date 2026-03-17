@@ -143,6 +143,67 @@ async def _find_eligible_work_items(
     return eligible
 
 
+async def _resolve_repo(
+    config: CodingTaskConfig,
+    work_item: dict,
+    devops_client,
+) -> str | None:
+    """Determine which repo to use for a work item.
+
+    Resolution order:
+    1. config.repo — if the coding task was set up with an explicit repo
+    2. "repo:<name>" tag on the work item
+    3. Area path match — last segment of AreaPath matched against repo names
+    4. Single-repo project — if the project has exactly one repo, use it
+
+    Returns the repo name, or None if it can't be determined.
+    """
+    # 1. Explicit repo in config
+    if config.repo:
+        return config.repo
+
+    fields = work_item.get("fields", {})
+    tags_raw = fields.get("System.Tags", "")
+    area_path = fields.get("System.AreaPath", "")
+
+    # 2. "repo:<name>" tag on the work item
+    if tags_raw:
+        for tag in tags_raw.split(";"):
+            tag = tag.strip()
+            if tag.lower().startswith("repo:"):
+                repo_name = tag[5:].strip()
+                if repo_name:
+                    logger.info("WI #%d: repo from tag: %s", work_item.get("id"), repo_name)
+                    return repo_name
+
+    # Fetch available repos for matching
+    try:
+        repos = await devops_client.list_repositories(config.project)
+        repo_names = [r.get("name", "") for r in repos]
+    except Exception:
+        logger.warning("Could not list repos for project %s", config.project)
+        return None
+
+    # 3. Area path match — e.g. "Oxiom\Backend" matches repo "Backend"
+    if area_path and "\\" in area_path:
+        area_leaf = area_path.rsplit("\\", 1)[-1].strip()
+        for name in repo_names:
+            if name.lower() == area_leaf.lower():
+                logger.info("WI #%d: repo from area path '%s': %s", work_item.get("id"), area_path, name)
+                return name
+
+    # 4. Single-repo project
+    if len(repo_names) == 1:
+        logger.info("WI #%d: single repo in project: %s", work_item.get("id"), repo_names[0])
+        return repo_names[0]
+
+    logger.warning(
+        "WI #%d: could not determine repo (area=%s, tags=%s, %d repos in project)",
+        work_item.get("id"), area_path, tags_raw, len(repo_names),
+    )
+    return None
+
+
 async def _process_work_item(
     config: CodingTaskConfig,
     work_item: dict,
@@ -161,12 +222,27 @@ async def _process_work_item(
     logger.info("Processing work item #%d: %s", wi_id, title)
     start = time.monotonic()
 
+    # Resolve which repo to use
+    repo = await _resolve_repo(config, work_item, devops_client)
+    if not repo:
+        return PipelineResult(
+            status="error",
+            work_item_id=wi_id,
+            work_item_title=title,
+            error_message=(
+                "Could not determine which repo to use. "
+                "Set repo explicitly in the coding task config, "
+                "or add a 'repo:<name>' tag to the work item, "
+                "or set the Area Path to match a repo name."
+            ),
+        )
+
     # Notify Slack
     if slack_client and config.target_channel:
         try:
             slack_client.chat_postMessage(
                 channel=config.target_channel,
-                text=f":robot_face: Starting work on *#{wi_id}: {title}*\nRepo: {config.project}/{config.repo}",
+                text=f":robot_face: Starting work on *#{wi_id}: {title}*\nRepo: {config.project}/{repo}",
             )
         except Exception:
             logger.debug("Failed to notify Slack about coding start")
@@ -185,7 +261,7 @@ async def _process_work_item(
     async with sem:
         try:
             result = await _run_coding(
-                config, wi_id, title, description, branch, devops_client, devops_config,
+                config, repo, wi_id, title, description, branch, devops_client, devops_config,
             )
         except Exception as e:
             logger.exception("Coding pipeline error for WI #%d", wi_id)
@@ -209,6 +285,7 @@ async def _process_work_item(
 
 async def _run_coding(
     config: CodingTaskConfig,
+    repo: str,
     wi_id: int,
     title: str,
     description: str,
@@ -221,7 +298,7 @@ async def _run_coding(
     org = devops_config.organization
 
     # Clone/fetch repo
-    repo_dir = await ensure_repo_cloned(config.project, config.repo, pat, org)
+    repo_dir = await ensure_repo_cloned(config.project, repo, pat, org)
 
     # Detect the remote default branch (main, master, develop, etc.)
     default_branch = await get_default_branch(repo_dir)
@@ -251,7 +328,7 @@ async def _run_coding(
         files_changed = await commit_and_push(
             worktree_dir, branch,
             f"autocode: {title} (#{wi_id})",
-            pat, org, config.project, config.repo,
+            pat, org, config.project, repo,
         )
 
         if files_changed == 0:
@@ -267,7 +344,7 @@ async def _run_coding(
         repos = await devops_client.list_repositories(config.project)
         repo_id = None
         for r in repos:
-            if r.get("name", "").lower() == config.repo.lower():
+            if r.get("name", "").lower() == repo.lower():
                 repo_id = r.get("id")
                 break
 
@@ -288,7 +365,7 @@ async def _run_coding(
             web_url = pr_data.get("url", "")
             if web_url and "/_apis/" in web_url:
                 base = web_url.split("/_apis/")[0]
-                pr_url = f"{base}/{quote(config.project)}/_git/{quote(config.repo)}/pullrequest/{pr_id}"
+                pr_url = f"{base}/{quote(config.project)}/_git/{quote(repo)}/pullrequest/{pr_id}"
             else:
                 pr_url = web_url
 

@@ -445,12 +445,12 @@ class DevOpsClient:
     # ── Work Item Updates ──────────────────────────────────────────────
 
     async def get_work_item_detail(self, project: str, work_item_id: int) -> dict:
-        """Fetch a single work item with full fields including Description."""
+        """Fetch a single work item with full fields including Description and AreaPath."""
         url = (
             f"{DEVOPS_BASE}/{self.config.organization}/{project}"
             f"/_apis/wit/workitems/{work_item_id}"
         )
-        fields = _WI_FIELDS + ",System.Description"
+        fields = _WI_FIELDS + ",System.Description,System.AreaPath"
         return await self._get(url, params={"$expand": "relations", "fields": fields})
 
     async def update_work_item(

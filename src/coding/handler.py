@@ -31,6 +31,11 @@ _ADD_SIMPLE_RE = re.compile(
     rf"^code\s+add\s+(\S+)/(\S+)\s+(?:tag:(\S+)\s+)?({_SCHED}):\s*(.*)$",
     re.IGNORECASE | re.DOTALL,
 )
+# Project-only variant (no repo — auto-detect from work item)
+_ADD_PROJECT_RE = re.compile(
+    rf"^code\s+add\s+(\S+)\s+(?:tag:(\S+)\s+)?({_SCHED}):\s*(.*)$",
+    re.IGNORECASE | re.DOTALL,
+)
 # Parse: code <action> <name> [#id]
 _ACTION_RE = re.compile(
     r"^code\s+(remove|delete|pause|resume|history)\s+(\S+)\s*$",
@@ -72,7 +77,7 @@ def handle_coding_task(text: str, user_id: str, channel_id: str, say, thread_ts=
         _handle_repos(cleaned, say, thread_ts)
         return
 
-    # Add (try quoted first for names with spaces, then simple)
+    # Add (try quoted first for names with spaces, then simple, then project-only)
     m = _ADD_RE.match(cleaned) or _ADD_SIMPLE_RE.match(cleaned)
     if m:
         project = m.group(1).strip()
@@ -82,6 +87,19 @@ def handle_coding_task(text: str, user_id: str, channel_id: str, say, thread_ts=
         rest = m.group(5).strip() if m.group(5) else ""
         _handle_add(
             project, repo, tag, schedule_raw, rest,
+            user_id, channel_id, say, thread_ts,
+        )
+        return
+
+    # Project-only (no repo — auto-detect from work item)
+    m = _ADD_PROJECT_RE.match(cleaned)
+    if m:
+        project = m.group(1).strip()
+        tag = m.group(2) or "autocode"
+        schedule_raw = m.group(3).strip()
+        rest = m.group(4).strip() if m.group(4) else ""
+        _handle_add(
+            project, "", tag, schedule_raw, rest,
             user_id, channel_id, say, thread_ts,
         )
         return
@@ -113,7 +131,8 @@ def handle_coding_task(text: str, user_id: str, channel_id: str, say, thread_ts=
         text=(
             "Usage:\n"
             '• `code add <project>/<repo> [tag:<tag>] <schedule>: [-> #channel]`\n'
-            '• `code add "My Project/My Repo" tag:autocode every 6h:` — use quotes for spaces\n'
+            '• `code add <project> tag:autocode every 6h:` — auto-detect repo from work item\n'
+            '• `code add "My Project/My Repo" tag:autocode every 6h:` — quotes for spaces\n'
             "• `code list`\n"
             "• `code run <name>` — trigger immediate poll\n"
             "• `code run <name> #12345` — run for specific work item\n"
@@ -191,10 +210,11 @@ def _handle_add(
     )
     _save_and_schedule(config)
 
+    repo_display = f"{resolved}/{repo}" if repo else f"{resolved} (auto-detect repo)"
     say(
         text=(
             f":robot_face: Coding task added: `{name}`\n"
-            f"Repo: {resolved}/{repo} | Tag: {tag} | Schedule: {parsed.description}\n"
+            f"Repo: {repo_display} | Tag: {tag} | Schedule: {parsed.description}\n"
             f"Channel: <#{target_channel}>"
         ),
         thread_ts=thread_ts,
