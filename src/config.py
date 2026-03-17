@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     coding_default_timeout_minutes: int = 15
     coding_max_concurrent: int = 1
     coding_allowed_tools: str = "Edit,Write,Bash(git diff:*,git log:*,git status:*)"
+    # "max" = use Claude Code Max subscription (login via docker exec),
+    # "api" = use ANTHROPIC_API_KEY from env
+    coding_claude_auth: str = "max"
 
     @property
     def sync_database_url(self) -> str:

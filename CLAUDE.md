@@ -130,7 +130,7 @@ src/
 
 ## Docker Compose
 
-- Databases use **named volumes** (`neo4j_data`, `pg_data`, `git_repos`) — avoids Linux permission issues with bind mounts. `COMPOSE_PROJECT_NAME` automatically prefixes volumes for multi-instance isolation.
+- Databases use **named volumes** (`neo4j_data`, `pg_data`, `git_repos`, `claude_auth`) — avoids Linux permission issues with bind mounts. `COMPOSE_PROJECT_NAME` automatically prefixes volumes for multi-instance isolation.
 - No service ports are exposed to the host — all inter-service communication uses Docker internal DNS. Remote access via SSH tunnel to container IPs (see `docs/remote-view.md`).
 - Web dashboard starts automatically with `docker compose up -d` (no profile needed). Its port is not exposed to the host — access via SSH tunnel to the container IP (see `docs/remote-view.md`).
 - Application logs bind-mounted to `./logs/bot/` and `./logs/web/` with `RotatingFileHandler` (5 x 10 MB).
@@ -153,7 +153,7 @@ Required: `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `ANTHROPIC_API_KEY`, `VOYAGE_API
 
 Recommended: `GOOGLE_API_KEY` (enables cheap Gemini models for intent/extraction)
 
-Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `DIGEST_PROJECT_CHANNELS`, `PR_NUDGE_DAY`, `PR_NUDGE_HOUR`, `PR_NUDGE_MINUTE`, `MONITOR_NEWS_CHANNEL`, `MONITOR_DEFAULT_INTERVAL_HOURS`, `COMPOSE_PROJECT_NAME`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`, `CONNECTOR_<NAME>_*`, `AZURE_DEVOPS_*`, `CODING_REPOS_DIR`, `CODING_DEFAULT_TIMEOUT_MINUTES`, `CODING_MAX_CONCURRENT`, `CODING_ALLOWED_TOOLS`
+Optional: `NEO4J_PASSWORD`, `DB_PASSWORD`, `DIGEST_CHANNEL_ID`, `DIGEST_CRON_DAY`, `DIGEST_CRON_HOUR`, `DIGEST_PROJECT_CHANNELS`, `PR_NUDGE_DAY`, `PR_NUDGE_HOUR`, `PR_NUDGE_MINUTE`, `MONITOR_NEWS_CHANNEL`, `MONITOR_DEFAULT_INTERVAL_HOURS`, `COMPOSE_PROJECT_NAME`, `EXTERNAL_DB_CONFIG_PATH`, `EXT_DB_<NAME>_URL`, `CONNECTOR_<NAME>_*`, `AZURE_DEVOPS_*`, `CODING_CLAUDE_AUTH`, `CODING_REPOS_DIR`, `CODING_DEFAULT_TIMEOUT_MINUTES`, `CODING_MAX_CONCURRENT`, `CODING_ALLOWED_TOOLS`
 
 See `.env.example` for full reference.
 

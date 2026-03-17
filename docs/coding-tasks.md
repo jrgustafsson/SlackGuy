@@ -4,7 +4,7 @@ Coding tasks let the bot pick up Azure DevOps work items, implement them using C
 
 ## Prerequisites
 
-### Azure DevOps PAT Scopes
+### 1. Azure DevOps PAT Scopes
 
 The `AZURE_DEVOPS_PAT` must have these scopes:
 
@@ -18,16 +18,57 @@ If your PAT only has read access to code (sufficient for the existing DevOps int
 
 > **Note:** Service principal authentication is not supported for coding tasks. Git clone/push requires a PAT embedded in the URL.
 
-### Docker
+### 2. Claude Code Authentication
 
-The Docker image includes `git`, `Node.js 20`, and `@anthropic-ai/claude-code`. Cloned repos persist in the `git_repos` named Docker volume across container restarts.
+Claude Code (the AI that writes the code) needs its own authentication. There are two options:
+
+#### Option A: Claude Code Max subscription (default, recommended)
+
+Uses your personal Max subscription — no per-token API costs for the coding work.
+
+**First-time setup** (after deploying the bot):
+
+```bash
+# Find your bot container name
+docker compose ps
+
+# Log in to Claude Code inside the container
+docker exec -it <bot-container> claude login
+```
+
+This prints a URL. Open it in your browser, log in with your Anthropic account, and authorize. The session is stored in the `claude_auth` Docker volume and persists across container restarts and rebuilds.
+
+**Re-authentication**: If the session expires (usually after a few weeks), run `docker exec -it <bot-container> claude login` again.
+
+**Verify it works**:
+
+```bash
+docker exec -it <bot-container> claude -p "Say hello" --output-format json
+```
+
+#### Option B: Anthropic API key
+
+Uses the same `ANTHROPIC_API_KEY` that the bot already has. Simple, no login needed, but every Claude Code run costs API credits.
+
+Set in `.env`:
+```
+CODING_CLAUDE_AUTH=api
+```
+
+### 3. Docker
+
+The Docker image includes `git`, `Node.js 20`, and `@anthropic-ai/claude-code`. Three named volumes persist across restarts:
+
+| Volume | Mount | Purpose |
+|---|---|---|
+| `git_repos` | `/app/repos` | Cloned repositories |
+| `claude_auth` | `/root/.claude` | Claude Code login session |
 
 ### Environment Variables
 
-The following are optional and have sensible defaults:
-
 | Variable | Default | Description |
 |---|---|---|
+| `CODING_CLAUDE_AUTH` | `max` | `max` = use Max subscription (login via docker exec), `api` = use `ANTHROPIC_API_KEY` |
 | `CODING_REPOS_DIR` | `/app/repos` | Where cloned repos are stored |
 | `CODING_DEFAULT_TIMEOUT_MINUTES` | `15` | Max time Claude Code can run per work item |
 | `CODING_MAX_CONCURRENT` | `1` | Max parallel coding runs |
@@ -224,6 +265,21 @@ Execution history is stored in the `coding_runs` table (auto-cleaned after 30 da
 All git operations and pipeline steps are logged with the `src.coding.*` logger namespace. PAT tokens are sanitized from all log output.
 
 ## Troubleshooting
+
+### Claude Code fails with auth error
+
+**Using Max subscription** (`CODING_CLAUDE_AUTH=max`, the default):
+
+1. Check if logged in: `docker exec -it <bot-container> claude -p "hello" --output-format json`
+2. If it fails, log in again: `docker exec -it <bot-container> claude login`
+3. Open the URL in your browser and complete the login.
+4. Verify the `claude_auth` volume exists: `docker volume ls | grep claude_auth`
+
+Sessions expire after a few weeks. If coding tasks start failing after working previously, re-run `claude login`.
+
+**Using API key** (`CODING_CLAUDE_AUTH=api`):
+
+Check that `ANTHROPIC_API_KEY` is set in `.env` and the container has it: `docker exec <bot-container> env | grep ANTHROPIC`
 
 ### "PAT with Code (Read & Write) scope is required"
 

@@ -51,6 +51,7 @@ services:
     volumes:
       - ./logs/bot:/app/logs
       - git_repos:/app/repos
+      - claude_auth:/root/.claude
     # Pass ALL env vars from the .env file into the container so that
     # CONNECTOR_*, AZURE_DEVOPS_*, EXT_DB_*, and model overrides are forwarded
     # without listing each one explicitly.
@@ -93,3 +94,4 @@ volumes:
   neo4j_data:
   pg_data:
   git_repos:
+  claude_auth:

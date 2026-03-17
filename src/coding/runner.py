@@ -101,13 +101,23 @@ async def run_claude_code(
 
 
 def _build_env() -> dict[str, str]:
-    """Build environment for Claude Code subprocess."""
+    """Build environment for Claude Code subprocess.
+
+    Auth modes (CODING_CLAUDE_AUTH):
+      "max" — Use Claude Code Max subscription. Requires a one-time
+              `docker exec <bot> claude login` to store the session
+              in the claude_auth volume. Default.
+      "api" — Use ANTHROPIC_API_KEY from env. Burns API credits.
+    """
     import os
 
     env = os.environ.copy()
-    # Ensure API key is available
-    if settings.anthropic_api_key:
+
+    if settings.coding_claude_auth == "api" and settings.anthropic_api_key:
         env["ANTHROPIC_API_KEY"] = settings.anthropic_api_key
-    # Disable interactive prompts
-    env["CI"] = "true"
+    elif settings.coding_claude_auth == "max":
+        # Don't inject ANTHROPIC_API_KEY — let Claude Code use its
+        # stored OAuth session from /root/.claude (claude_auth volume).
+        env.pop("ANTHROPIC_API_KEY", None)
+
     return env
