@@ -76,6 +76,18 @@ def remove_coding_task_from_scheduler(scheduler: BackgroundScheduler, name: str)
         logger.debug("Coding task job not found for removal: %s", name)
 
 
+def schedule_session_cleanup(scheduler: BackgroundScheduler) -> None:
+    """Register hourly cleanup job for stale interactive coding sessions."""
+    scheduler.add_job(
+        _run_session_cleanup,
+        "interval",
+        hours=1,
+        id="coding_session_cleanup",
+        replace_existing=True,
+    )
+    logger.info("Scheduled coding session cleanup (hourly)")
+
+
 def _run_coding_task(config: CodingTaskConfig) -> None:
     """Task wrapper that bridges async into the scheduler's sync context."""
     from src.async_loop import run_async
@@ -92,3 +104,16 @@ def _run_coding_task(config: CodingTaskConfig) -> None:
             )
     except Exception:
         logger.exception("Coding task failed for '%s'", config.name)
+
+
+def _run_session_cleanup() -> None:
+    """Cleanup wrapper for stale sessions."""
+    from src.async_loop import run_async
+    from src.coding.cleanup import cleanup_stale_sessions
+
+    try:
+        cleaned = run_async(cleanup_stale_sessions())
+        if cleaned:
+            logger.info("Cleaned up %d stale coding session(s)", cleaned)
+    except Exception:
+        logger.exception("Session cleanup failed")

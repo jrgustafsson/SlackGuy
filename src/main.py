@@ -226,7 +226,7 @@ def main():
 
     # Load coding tasks from DB and schedule them
     from src.coding.config import load_all_coding_tasks
-    from src.coding.scheduler import schedule_coding_tasks
+    from src.coding.scheduler import schedule_coding_tasks, schedule_session_cleanup
 
     coding_configs = run_async(load_all_coding_tasks())
     if coding_configs:
@@ -243,6 +243,9 @@ def main():
             )
     else:
         logger.info("No coding tasks configured")
+
+    # Schedule stale interactive session cleanup (hourly)
+    schedule_session_cleanup(scheduler)
 
     logger.info("Scheduler started.")
 

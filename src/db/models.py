@@ -202,8 +202,21 @@ class CodingRun(Base):
     claude_output: Mapped[str | None] = mapped_column(Text)
     error_message: Mapped[str | None] = mapped_column(Text)
 
+    # Interactive session columns
+    session_id: Mapped[str | None] = mapped_column(String(200))
+    conversation_state: Mapped[str | None] = mapped_column(String(20))
+    slack_channel_id: Mapped[str | None] = mapped_column(String(50))
+    slack_thread_ts: Mapped[str | None] = mapped_column(String(50))
+    worktree_path: Mapped[str | None] = mapped_column(String(500))
+    iteration_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_activity_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    project: Mapped[str | None] = mapped_column(String(100))
+    repo: Mapped[str | None] = mapped_column(String(100))
+
     __table_args__ = (
         Index("idx_coding_runs_task_name", "task_name"),
         Index("idx_coding_runs_ran_at", "ran_at"),
         Index("idx_coding_runs_work_item", "work_item_id"),
+        Index("idx_coding_runs_thread", "slack_channel_id", "slack_thread_ts"),
+        Index("idx_coding_runs_state", "conversation_state"),
     )

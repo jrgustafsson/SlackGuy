@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from html import unescape
 from urllib.parse import quote
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from src.coding.config import CodingTaskConfig
 from src.coding.git_ops import (
@@ -21,7 +21,7 @@ from src.coding.git_ops import (
     ensure_repo_cloned,
     get_default_branch,
 )
-from src.coding.runner import CodingResult, run_claude_code
+from src.coding.runner import CodingResult, resume_claude_code, run_claude_code
 from src.config import settings
 from src.db.database import async_session
 from src.db.models import CodingRun
@@ -98,7 +98,7 @@ def _branch_name(work_item_id: int, title: str) -> str:
 
 @dataclass
 class PipelineResult:
-    status: str  # "success", "no_changes", "error", "skipped"
+    status: str  # "success", "no_changes", "error", "skipped", "waiting_for_reply"
     work_item_id: int = 0
     work_item_title: str = ""
     branch_name: str = ""
@@ -107,12 +107,18 @@ class PipelineResult:
     duration_seconds: int = 0
     claude_output: str = ""
     error_message: str = ""
+    # Interactive session fields
+    session_id: str = ""
+    worktree_path: str = ""
+    slack_thread_ts: str = ""
 
 
 async def run_coding_pipeline(
     config: CodingTaskConfig,
     slack_client=None,
     specific_work_item_id: int | None = None,
+    interactive: bool = False,
+    interactive_channel_id: str = "",
 ) -> list[PipelineResult]:
     """Run the full coding pipeline for a task config.
 
@@ -159,7 +165,10 @@ async def run_coding_pipeline(
                 wi_fields.get("System.Tags", ""),
                 wi_fields.get("System.AreaPath", ""),
             )
-            result = await _process_work_item(config, wi, client, devops_config, slack_client)
+            result = await _process_work_item(
+                config, wi, client, devops_config, slack_client,
+                interactive=interactive, interactive_channel_id=interactive_channel_id,
+            )
             logger.info(
                 "Coding pipeline '%s': WI #%d result — status=%s, repo=%s, branch=%s, "
                 "files=%d, duration=%ds, pr=%s, error=%s",
@@ -169,7 +178,15 @@ async def run_coding_pipeline(
                 result.pr_url or "(none)", result.error_message or "(none)",
             )
             results.append(result)
-            await _record_run(config.name, result)
+            run_id = await _record_run(
+                config.name, result,
+                project=config.project, repo=config.repo,
+            )
+            # For interactive sessions, update the channel_id on the run
+            if interactive and result.status == "waiting_for_reply":
+                await _update_session_channel(
+                    run_id, interactive_channel_id or config.target_channel,
+                )
 
         return results
     finally:
@@ -315,6 +332,8 @@ async def _process_work_item(
     devops_client,
     devops_config,
     slack_client=None,
+    interactive: bool = False,
+    interactive_channel_id: str = "",
 ) -> PipelineResult:
     """Process a single work item through the coding pipeline."""
     fields = work_item.get("fields", {})
@@ -348,12 +367,16 @@ async def _process_work_item(
     logger.info("WI #%d: resolved repo '%s', branch will be '%s'", wi_id, repo, branch)
 
     # Notify Slack
-    if slack_client and config.target_channel:
+    notify_channel = interactive_channel_id or config.target_channel
+    msg_ts = ""
+    if slack_client and notify_channel:
         try:
-            slack_client.chat_postMessage(
-                channel=config.target_channel,
-                text=f":robot_face: Starting work on *#{wi_id}: {title}*\nRepo: {config.project}/{repo}",
+            mode_label = " (interactive)" if interactive else ""
+            resp = slack_client.chat_postMessage(
+                channel=notify_channel,
+                text=f":robot_face: Starting work on *#{wi_id}: {title}*{mode_label}\nRepo: {config.project}/{repo}",
             )
+            msg_ts = resp.get("ts", "") if resp else ""
         except Exception:
             logger.debug("Failed to notify Slack about coding start")
 
@@ -370,32 +393,56 @@ async def _process_work_item(
         logger.warning("Could not update work item #%d state to '%s'", wi_id, in_progress_state, exc_info=True)
 
     sem = _get_semaphore()
-    async with sem:
-        try:
-            result = await _run_coding(
-                config, repo, wi_id, title, description, branch, devops_client, devops_config,
-            )
-        except Exception as e:
-            logger.exception("Coding pipeline error for WI #%d", wi_id)
-            result = PipelineResult(
-                status="error",
-                work_item_id=wi_id,
-                work_item_title=title,
-                branch_name=branch,
-                error_message=str(e)[:500],
-                duration_seconds=int(time.monotonic() - start),
-            )
+
+    if interactive:
+        # Interactive mode: hold semaphore only during Claude Code execution
+        async with sem:
+            try:
+                result = await _run_coding_iterative(
+                    config, repo, wi_id, title, description, branch,
+                    devops_client, devops_config,
+                    slack_client=slack_client,
+                    channel_id=notify_channel,
+                    thread_ts=msg_ts,
+                )
+            except Exception as e:
+                logger.exception("Coding pipeline error for WI #%d", wi_id)
+                result = PipelineResult(
+                    status="error",
+                    work_item_id=wi_id,
+                    work_item_title=title,
+                    branch_name=branch,
+                    error_message=str(e)[:500],
+                    duration_seconds=int(time.monotonic() - start),
+                )
+    else:
+        # Fire-and-forget: hold semaphore for the entire run
+        async with sem:
+            try:
+                result = await _run_coding_oneshot(
+                    config, repo, wi_id, title, description, branch, devops_client, devops_config,
+                )
+            except Exception as e:
+                logger.exception("Coding pipeline error for WI #%d", wi_id)
+                result = PipelineResult(
+                    status="error",
+                    work_item_id=wi_id,
+                    work_item_title=title,
+                    branch_name=branch,
+                    error_message=str(e)[:500],
+                    duration_seconds=int(time.monotonic() - start),
+                )
 
     result.duration_seconds = int(time.monotonic() - start)
 
-    # Notify Slack with result
-    if slack_client and config.target_channel:
+    # Notify Slack with result (skip for waiting_for_reply — handled inside iterative)
+    if result.status != "waiting_for_reply" and slack_client and config.target_channel:
         _notify_result(slack_client, config, result)
 
     return result
 
 
-async def _run_coding(
+async def _run_coding_oneshot(
     config: CodingTaskConfig,
     repo: str,
     wi_id: int,
@@ -405,7 +452,7 @@ async def _run_coding(
     devops_client,
     devops_config,
 ) -> PipelineResult:
-    """Core coding: clone, worktree, run Claude Code, commit, PR."""
+    """Core coding (fire-and-forget): clone, worktree, run Claude Code, commit, PR."""
     org = devops_config.organization
 
     # Build git credentials from DevOps config (PAT or service principal bearer token)
@@ -529,13 +576,18 @@ async def _run_coding(
         await cleanup_worktree(repo_dir, branch)
 
 
-def _build_prompt(wi_id: int, title: str, description: str) -> str:
+def _build_prompt(
+    wi_id: int, title: str, description: str, kb_context: str = "",
+) -> str:
     parts = [
         f"Implement the following Azure DevOps work item #{wi_id}.",
         f"\nTitle: {title}",
     ]
     if description:
         parts.append(f"\nDescription:\n{description}")
+    if kb_context:
+        from src.llm.prompts import CODING_KB_CONTEXT_TEMPLATE
+        parts.append(CODING_KB_CONTEXT_TEMPLATE.format(kb_context=kb_context))
     parts.append(
         "\n\nInstructions:"
         "\n- IMPORTANT: Only modify files within this repository working directory."
@@ -571,8 +623,11 @@ def _build_pr_description(
     return "\n".join(lines)
 
 
-def _notify_result(slack_client, config: CodingTaskConfig, result: PipelineResult) -> None:
-    """Post result notification to Slack."""
+def _notify_result(
+    slack_client, config: CodingTaskConfig, result: PipelineResult,
+    channel_override: str = "", thread_ts: str = "",
+) -> str:
+    """Post result notification to Slack. Returns message timestamp."""
     try:
         if result.status == "success":
             text = (
@@ -593,15 +648,27 @@ def _notify_result(slack_client, config: CodingTaskConfig, result: PipelineResul
                 f"Error: {result.error_message or 'Unknown error'}"
             )
 
-        slack_client.chat_postMessage(channel=config.target_channel, text=text)
+        channel = channel_override or config.target_channel
+        kwargs = {"channel": channel, "text": text}
+        if thread_ts:
+            kwargs["thread_ts"] = thread_ts
+        resp = slack_client.chat_postMessage(**kwargs)
+        return resp.get("ts", "") if resp else ""
     except Exception:
         logger.debug("Failed to notify Slack about coding result")
+        return ""
 
 
-async def _record_run(task_name: str, result: PipelineResult) -> None:
-    """Record coding run and clean up old history."""
+async def _record_run(
+    task_name: str, result: PipelineResult,
+    project: str = "", repo: str = "",
+) -> uuid.UUID:
+    """Record coding run and clean up old history. Returns the run ID."""
+    run_id = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+
     async with async_session() as session:
-        cutoff = datetime.now(timezone.utc) - timedelta(days=_HISTORY_RETENTION_DAYS)
+        cutoff = now - timedelta(days=_HISTORY_RETENTION_DAYS)
         await session.execute(
             delete(CodingRun).where(
                 CodingRun.task_name == task_name,
@@ -610,11 +677,11 @@ async def _record_run(task_name: str, result: PipelineResult) -> None:
         )
 
         session.add(CodingRun(
-            id=uuid.uuid4(),
+            id=run_id,
             task_name=task_name,
             work_item_id=result.work_item_id,
             work_item_title=result.work_item_title,
-            ran_at=datetime.now(timezone.utc),
+            ran_at=now,
             status=result.status,
             branch_name=result.branch_name,
             pr_url=result.pr_url,
@@ -622,5 +689,516 @@ async def _record_run(task_name: str, result: PipelineResult) -> None:
             duration_seconds=result.duration_seconds,
             claude_output=result.claude_output[:5000] if result.claude_output else None,
             error_message=result.error_message,
+            # Interactive session fields
+            session_id=result.session_id or None,
+            conversation_state=(
+                "waiting_for_reply" if result.status == "waiting_for_reply"
+                else "complete" if result.status in ("success", "no_changes")
+                else None
+            ),
+            slack_channel_id=None,
+            slack_thread_ts=result.slack_thread_ts or None,
+            worktree_path=result.worktree_path or None,
+            iteration_count=0,
+            last_activity_at=now,
+            project=project or None,
+            repo=repo or None,
         ))
         await session.commit()
+
+    return run_id
+
+
+async def _update_session_channel(run_id: uuid.UUID, channel_id: str) -> None:
+    """Update the slack_channel_id on a CodingRun after recording."""
+    async with async_session() as session:
+        stmt = select(CodingRun).where(CodingRun.id == run_id)
+        result = await session.execute(stmt)
+        db_run = result.scalars().first()
+        if db_run:
+            db_run.slack_channel_id = channel_id
+            await session.commit()
+
+
+# ── Interactive session functions ─────────────────────────────────────
+
+
+async def _fetch_kb_context(title: str, description: str) -> str:
+    """Pre-fetch relevant KB context for the coding prompt."""
+    if not settings.coding_kb_context_enabled:
+        return ""
+    try:
+        from src.graph.client import search
+        query = f"{title} {description}"[:300]
+        results = await search(query, num_results=5, group_ids=["global"])
+        if not results:
+            return ""
+        lines = []
+        for r in results:
+            fact = r.get("fact", "")
+            if fact:
+                lines.append(f"- {fact}")
+        return "\n".join(lines) if lines else ""
+    except Exception:
+        logger.debug("Could not fetch KB context for coding prompt", exc_info=True)
+        return ""
+
+
+async def _run_coding_iterative(
+    config: CodingTaskConfig,
+    repo: str,
+    wi_id: int,
+    title: str,
+    description: str,
+    branch: str,
+    devops_client,
+    devops_config,
+    slack_client=None,
+    channel_id: str = "",
+    thread_ts: str = "",
+) -> PipelineResult:
+    """Interactive coding: clone, worktree, run Claude Code, classify, possibly wait."""
+    from src.coding.classifier import classify_output
+
+    org = devops_config.organization
+    creds = await _build_git_credentials(devops_config)
+
+    # Step 1-3: Clone, detect branch, create worktree
+    repo_dir = await ensure_repo_cloned(config.project, repo, creds)
+    default_branch = await get_default_branch(repo_dir)
+    worktree_dir = await create_worktree(repo_dir, branch, f"origin/{default_branch}")
+
+    # Step 4: Pre-fetch KB context
+    kb_context = await _fetch_kb_context(title, description)
+
+    # Step 5: Run Claude Code with KB-augmented prompt
+    prompt = _build_prompt(wi_id, title, description, kb_context=kb_context)
+    coding_result: CodingResult = await run_claude_code(worktree_dir, prompt)
+
+    if not coding_result.success:
+        await cleanup_worktree(repo_dir, branch)
+        return PipelineResult(
+            status="error",
+            work_item_id=wi_id,
+            work_item_title=title,
+            branch_name=branch,
+            claude_output=coding_result.stdout[:2000],
+            error_message=coding_result.stderr[:500] or f"Exit code {coding_result.exit_code}",
+        )
+
+    # Step 6: Classify output
+    classification = await classify_output(coding_result.stdout)
+
+    if classification.action == "has_questions":
+        # Save state — worktree persists, session in DB
+        # Post questions to Slack thread
+        questions_text = "\n".join(f"  - {q}" for q in classification.questions) if classification.questions else ""
+        msg = (
+            f":thinking_face: *Claude Code has questions about #{wi_id}: {title}*\n"
+            f"{classification.summary}\n"
+        )
+        if questions_text:
+            msg += f"\n{questions_text}\n"
+        msg += "\n_Reply in this thread to continue. Say \"create PR\" when done, or \"cancel\" to abort._"
+
+        reply_ts = ""
+        if slack_client and channel_id:
+            try:
+                resp = slack_client.chat_postMessage(
+                    channel=channel_id, text=msg, thread_ts=thread_ts or None,
+                )
+                reply_ts = resp.get("ts", "") if resp else ""
+            except Exception:
+                logger.debug("Failed to post questions to Slack thread")
+
+        return PipelineResult(
+            status="waiting_for_reply",
+            work_item_id=wi_id,
+            work_item_title=title,
+            branch_name=branch,
+            claude_output=coding_result.stdout[:2000],
+            session_id=coding_result.session_id,
+            worktree_path=worktree_dir,
+            slack_thread_ts=thread_ts or reply_ts,
+        )
+
+    # Complete — commit, PR, cleanup (same as oneshot steps 5-7)
+    return await _finalize_and_pr(
+        config, repo, wi_id, title, description, branch,
+        worktree_dir, coding_result, creds, devops_client, devops_config,
+    )
+
+
+async def _finalize_and_pr(
+    config: CodingTaskConfig,
+    repo: str,
+    wi_id: int,
+    title: str,
+    description: str,
+    branch: str,
+    worktree_dir: str,
+    coding_result: CodingResult,
+    creds: GitCredentials,
+    devops_client,
+    devops_config,
+) -> PipelineResult:
+    """Commit, push, create draft PR, update WI, cleanup worktree."""
+    repo_dir = worktree_dir.rsplit("/.worktrees/", 1)[0] if "/.worktrees/" in worktree_dir.replace("\\", "/") else worktree_dir
+    default_branch = await get_default_branch(repo_dir)
+
+    try:
+        files_changed = await commit_and_push(
+            worktree_dir, branch,
+            f"autocode: {title} (#{wi_id})",
+            creds, config.project, repo,
+        )
+
+        if files_changed == 0:
+            return PipelineResult(
+                status="no_changes",
+                work_item_id=wi_id,
+                work_item_title=title,
+                branch_name=branch,
+                claude_output=coding_result.stdout[:2000] if coding_result else "",
+            )
+
+        # Create draft PR
+        repos = await devops_client.list_repositories(config.project)
+        repo_id = None
+        for r in repos:
+            if r.get("name", "").lower() == repo.lower():
+                repo_id = r.get("id")
+                break
+
+        pr_url = ""
+        if repo_id:
+            pr_data = await devops_client.create_pull_request(
+                project=config.project,
+                repo_id=repo_id,
+                source_branch=branch,
+                target_branch=default_branch,
+                title=f"autocode: {title} (#{wi_id})",
+                description=_build_pr_description(wi_id, title, description, files_changed),
+                work_item_ids=[wi_id],
+                is_draft=True,
+            )
+            pr_id = pr_data.get("pullRequestId", "")
+            web_url = pr_data.get("url", "")
+            if web_url and "/_apis/" in web_url:
+                base = web_url.split("/_apis/")[0]
+                pr_url = f"{base}/{quote(config.project)}/_git/{quote(repo)}/pullrequest/{pr_id}"
+            else:
+                pr_url = web_url
+
+            done_state = settings.coding_wi_done_state
+            try:
+                await devops_client.update_work_item(
+                    config.project, wi_id,
+                    fields={"System.State": done_state},
+                    comment=f"Draft PR created: {pr_url}",
+                )
+            except Exception:
+                logger.warning("Could not update work item #%d state/comment", wi_id, exc_info=True)
+
+        return PipelineResult(
+            status="success",
+            work_item_id=wi_id,
+            work_item_title=title,
+            branch_name=branch,
+            pr_url=pr_url,
+            files_changed=files_changed,
+            claude_output=coding_result.stdout[:2000] if coding_result else "",
+        )
+    finally:
+        await cleanup_worktree(repo_dir, branch)
+
+
+async def resume_coding_session(
+    channel_id: str, thread_ts: str, user_reply: str,
+) -> PipelineResult:
+    """Resume an interactive coding session from a Slack thread reply."""
+    from src.coding.classifier import classify_output
+
+    # Load session from DB
+    async with async_session() as session:
+        stmt = (
+            select(CodingRun)
+            .where(
+                CodingRun.slack_channel_id == channel_id,
+                CodingRun.slack_thread_ts == thread_ts,
+                CodingRun.conversation_state == "waiting_for_reply",
+            )
+        )
+        result = await session.execute(stmt)
+        run = result.scalars().first()
+
+    if not run:
+        return PipelineResult(
+            status="error", error_message="No active coding session found for this thread.",
+        )
+
+    if not run.session_id or not run.worktree_path:
+        return PipelineResult(
+            status="error", error_message="Session missing session_id or worktree path.",
+        )
+
+    # Optionally fetch KB context based on the reply
+    kb_context = ""
+    if settings.coding_kb_context_enabled and len(user_reply) > 20:
+        kb_context = await _fetch_kb_context(user_reply, "")
+
+    # Build resume prompt
+    prompt = user_reply
+    if kb_context:
+        prompt += f"\n\nAdditional context from team knowledge base:\n{kb_context}"
+
+    # Re-acquire semaphore for Claude Code execution
+    sem = _get_semaphore()
+    async with sem:
+        coding_result = await resume_claude_code(
+            run.worktree_path, run.session_id, prompt,
+        )
+
+    if not coding_result.success:
+        return PipelineResult(
+            status="error",
+            work_item_id=run.work_item_id,
+            work_item_title=run.work_item_title or "",
+            branch_name=run.branch_name or "",
+            claude_output=coding_result.stdout[:2000],
+            error_message=coding_result.stderr[:500] or f"Exit code {coding_result.exit_code}",
+        )
+
+    # Classify output
+    classification = await classify_output(coding_result.stdout)
+
+    now = datetime.now(timezone.utc)
+    new_session_id = coding_result.session_id or run.session_id
+
+    if classification.action == "has_questions":
+        # Update DB — still waiting
+        async with async_session() as session:
+            stmt = select(CodingRun).where(CodingRun.id == run.id)
+            result = await session.execute(stmt)
+            db_run = result.scalars().first()
+            if db_run:
+                db_run.session_id = new_session_id
+                db_run.iteration_count = (db_run.iteration_count or 0) + 1
+                db_run.last_activity_at = now
+                db_run.claude_output = coding_result.stdout[:5000]
+                await session.commit()
+
+        questions_text = "\n".join(f"  - {q}" for q in classification.questions) if classification.questions else ""
+        summary = classification.summary
+        if questions_text:
+            summary += f"\n{questions_text}"
+
+        return PipelineResult(
+            status="waiting_for_reply",
+            work_item_id=run.work_item_id,
+            work_item_title=run.work_item_title or "",
+            branch_name=run.branch_name or "",
+            claude_output=summary,
+            session_id=new_session_id,
+            worktree_path=run.worktree_path,
+            slack_thread_ts=thread_ts,
+        )
+
+    # Complete — update DB and finalize
+    async with async_session() as session:
+        stmt = select(CodingRun).where(CodingRun.id == run.id)
+        result = await session.execute(stmt)
+        db_run = result.scalars().first()
+        if db_run:
+            db_run.session_id = new_session_id
+            db_run.conversation_state = "complete"
+            db_run.iteration_count = (db_run.iteration_count or 0) + 1
+            db_run.last_activity_at = now
+            db_run.claude_output = coding_result.stdout[:5000]
+            await session.commit()
+
+    return PipelineResult(
+        status="complete_pending_pr",
+        work_item_id=run.work_item_id,
+        work_item_title=run.work_item_title or "",
+        branch_name=run.branch_name or "",
+        claude_output=coding_result.stdout[:2000],
+        session_id=new_session_id,
+        worktree_path=run.worktree_path,
+    )
+
+
+async def finalize_coding_session(channel_id: str, thread_ts: str) -> PipelineResult:
+    """Finalize an interactive session: commit, push, create PR."""
+    from src.coding.git_ops import _repo_dir
+
+    async with async_session() as session:
+        stmt = (
+            select(CodingRun)
+            .where(
+                CodingRun.slack_channel_id == channel_id,
+                CodingRun.slack_thread_ts == thread_ts,
+                CodingRun.conversation_state.in_(["waiting_for_reply", "in_progress"]),
+            )
+        )
+        result = await session.execute(stmt)
+        run = result.scalars().first()
+
+    if not run:
+        return PipelineResult(
+            status="error", error_message="No active coding session found for this thread.",
+        )
+
+    if not run.worktree_path or not run.project or not run.repo:
+        return PipelineResult(
+            status="error", error_message="Session missing worktree/project/repo info.",
+        )
+
+    from src.devops import get_config as get_devops_config
+    from src.devops.client import DevOpsClient
+
+    devops_config = get_devops_config()
+    if not devops_config:
+        return PipelineResult(status="error", error_message="Azure DevOps not configured.")
+
+    client = DevOpsClient(devops_config)
+    await client.authenticate()
+
+    try:
+        creds = await _build_git_credentials(devops_config)
+
+        # Use a dummy CodingResult — the work was already done by Claude Code
+        dummy_result = CodingResult(success=True, exit_code=0)
+
+        from src.coding.config import load_coding_task
+        config = await load_coding_task(run.task_name)
+        if not config:
+            # Build a minimal config for finalization
+            config = CodingTaskConfig(
+                name=run.task_name, project=run.project, repo=run.repo,
+                tag="", schedule_raw="", schedule_type="", schedule_params={},
+                target_channel=channel_id,
+            )
+
+        pr_result = await _finalize_and_pr(
+            config, run.repo, run.work_item_id,
+            run.work_item_title or "", "",
+            run.branch_name or "",
+            run.worktree_path, dummy_result, creds, client, devops_config,
+        )
+
+        # Update DB
+        now = datetime.now(timezone.utc)
+        async with async_session() as session:
+            stmt = select(CodingRun).where(CodingRun.id == run.id)
+            result = await session.execute(stmt)
+            db_run = result.scalars().first()
+            if db_run:
+                db_run.conversation_state = "complete"
+                db_run.status = pr_result.status
+                db_run.pr_url = pr_result.pr_url
+                db_run.files_changed = pr_result.files_changed
+                db_run.last_activity_at = now
+                await session.commit()
+
+        return pr_result
+
+    finally:
+        await client.close()
+
+
+async def cancel_coding_session(channel_id: str, thread_ts: str) -> PipelineResult:
+    """Cancel an interactive session: cleanup worktree, reset WI state."""
+    async with async_session() as session:
+        stmt = (
+            select(CodingRun)
+            .where(
+                CodingRun.slack_channel_id == channel_id,
+                CodingRun.slack_thread_ts == thread_ts,
+                CodingRun.conversation_state.in_(["waiting_for_reply", "in_progress"]),
+            )
+        )
+        result = await session.execute(stmt)
+        run = result.scalars().first()
+
+    if not run:
+        return PipelineResult(
+            status="error", error_message="No active coding session found for this thread.",
+        )
+
+    # Cleanup worktree
+    if run.worktree_path and run.branch_name:
+        try:
+            worktree_dir = run.worktree_path
+            repo_dir = worktree_dir.rsplit("/.worktrees/", 1)[0] if "/.worktrees/" in worktree_dir.replace("\\", "/") else worktree_dir
+            await cleanup_worktree(repo_dir, run.branch_name)
+        except Exception:
+            logger.warning("Failed to cleanup worktree for cancelled session", exc_info=True)
+
+    # Reset WI state to pickup state
+    try:
+        from src.devops import get_config as get_devops_config
+        from src.devops.client import DevOpsClient
+
+        devops_config = get_devops_config()
+        if devops_config and run.project:
+            client = DevOpsClient(devops_config)
+            await client.authenticate()
+            try:
+                pickup_state = settings.coding_wi_pickup_states.split(",")[0].strip()
+                await client.update_work_item(
+                    run.project, run.work_item_id,
+                    fields={"System.State": pickup_state},
+                    comment="Coding session cancelled.",
+                )
+            finally:
+                await client.close()
+    except Exception:
+        logger.warning("Could not reset WI #%d state after cancellation", run.work_item_id, exc_info=True)
+
+    # Update DB
+    now = datetime.now(timezone.utc)
+    async with async_session() as session:
+        stmt = select(CodingRun).where(CodingRun.id == run.id)
+        result = await session.execute(stmt)
+        db_run = result.scalars().first()
+        if db_run:
+            db_run.conversation_state = "cancelled"
+            db_run.status = "cancelled"
+            db_run.last_activity_at = now
+            await session.commit()
+
+    return PipelineResult(
+        status="cancelled",
+        work_item_id=run.work_item_id,
+        work_item_title=run.work_item_title or "",
+        branch_name=run.branch_name or "",
+    )
+
+
+async def get_active_session(channel_id: str, thread_ts: str) -> CodingRun | None:
+    """Look up an active coding session by Slack thread."""
+    async with async_session() as session:
+        stmt = (
+            select(CodingRun)
+            .where(
+                CodingRun.slack_channel_id == channel_id,
+                CodingRun.slack_thread_ts == thread_ts,
+                CodingRun.conversation_state == "waiting_for_reply",
+            )
+        )
+        result = await session.execute(stmt)
+        return result.scalars().first()
+
+
+async def get_active_sessions() -> list[CodingRun]:
+    """List all active interactive sessions."""
+    async with async_session() as session:
+        stmt = (
+            select(CodingRun)
+            .where(CodingRun.conversation_state.in_(["waiting_for_reply", "in_progress"]))
+            .order_by(CodingRun.last_activity_at.desc())
+            .limit(20)
+        )
+        result = await session.execute(stmt)
+        return list(result.scalars().all())

@@ -96,6 +96,10 @@ class Settings(BaseSettings):
     coding_wi_pickup_states: str = "To Do"
     coding_wi_in_progress_state: str = "Doing"
     coding_wi_done_state: str = "Done"
+    # Interactive coding sessions
+    coding_interactive_default: bool = False
+    coding_session_timeout_hours: int = 24
+    coding_kb_context_enabled: bool = True
 
     @property
     def sync_database_url(self) -> str:

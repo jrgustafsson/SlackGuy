@@ -75,6 +75,9 @@ The Docker image includes `git`, `Node.js 20`, and `@anthropic-ai/claude-code`. 
 | `CODING_DEFAULT_TIMEOUT_MINUTES` | `15` | Max time Claude Code can run per work item |
 | `CODING_MAX_CONCURRENT` | `1` | Max parallel coding runs |
 | `CODING_ALLOWED_TOOLS` | `Edit,Write,Bash(git diff:*,git log:*,git status:*)` | Claude Code tool restrictions |
+| `CODING_INTERACTIVE_DEFAULT` | `false` | Scheduled runs always use fire-and-forget |
+| `CODING_SESSION_TIMEOUT_HOURS` | `24` | Auto-cleanup idle interactive sessions |
+| `CODING_KB_CONTEXT_ENABLED` | `true` | Pre-fetch KB context for coding prompts |
 
 ## Quick Start
 
@@ -213,6 +216,45 @@ Skip the polling schedule and run for a specific work item:
 @bot code run code-globalconnectivity #12345
 ```
 
+## Interactive Mode
+
+For complex tasks that need iteration, use `--interactive` (or `-i`) to start a conversational coding session in a Slack thread:
+
+```
+@bot code run code-oxiom #12345 --interactive
+```
+
+### How it works
+
+1. The bot pre-fetches relevant context from the knowledge base (e.g. "sensor protocol" learnings).
+2. Claude Code runs with the work item description + KB context.
+3. Claude Code's output is classified as **complete** or **has questions**.
+4. If Claude Code has questions, they are posted to the Slack thread.
+5. You reply in the thread — the bot resumes Claude Code with your answer (using `--resume <session_id>`).
+6. Repeat until the task is done.
+7. Say **"create PR"** in the thread to commit, push, and create a draft PR.
+8. Or say **"cancel"** to discard the work and reset the work item.
+
+### Thread commands
+
+| Reply | Action |
+|---|---|
+| *(any text)* | Resume Claude Code with your reply as input |
+| `create PR` / `looks good` / `ship it` | Finalize: commit, push, create draft PR |
+| `cancel` / `abort` | Cancel: cleanup worktree, reset work item state |
+
+### Session lifecycle
+
+- **Worktree persists** between iterations (not cleaned up while waiting).
+- **Semaphore released** while waiting for replies (doesn't block other coding work).
+- **Stale sessions** are auto-cleaned after 24 hours of inactivity (configurable via `CODING_SESSION_TIMEOUT_HOURS`).
+- Sessions survive bot restarts — thread replies still work.
+- Use `code sessions` to list active sessions and `code cancel <name>` to force-cancel.
+
+### KB context
+
+In interactive mode, the bot searches the knowledge base for relevant context before each Claude Code invocation. This helps Claude Code understand team-specific conventions, patterns, and domain knowledge. Disable with `CODING_KB_CONTEXT_ENABLED=false`.
+
 ## Slack Commands
 
 | Command | Description |
@@ -222,6 +264,9 @@ Skip the polling schedule and run for a specific work item:
 | `code list` | Show all coding task configs |
 | `code run <name>` | Trigger immediate poll for eligible work items |
 | `code run <name> #12345` | Run for a specific work item (skips tag filter) |
+| `code run <name> #12345 --interactive` | Run in interactive mode (Slack thread conversation) |
+| `code sessions` | List active interactive sessions |
+| `code cancel <name>` | Cancel an active interactive session |
 | `code pause <name>` | Pause scheduled polling |
 | `code resume <name>` | Resume polling |
 | `code remove <name>` | Delete coding task config |
@@ -433,9 +478,10 @@ Shows last 10 runs with status, work item ID, files changed, PR links, duration,
 
 Execution history is stored in the `coding_runs` table (auto-cleaned after 30 days):
 - `task_name`, `work_item_id`, `work_item_title`
-- `status` (success / no_changes / error / skipped)
+- `status` (success / no_changes / error / skipped / waiting_for_reply / cancelled / timed_out)
 - `branch_name`, `pr_url`, `files_changed`, `duration_seconds`
 - `claude_output` (first 5000 chars), `error_message`
+- Interactive session columns: `session_id`, `conversation_state`, `slack_channel_id`, `slack_thread_ts`, `worktree_path`, `iteration_count`, `last_activity_at`, `project`, `repo`
 
 ### Logs
 

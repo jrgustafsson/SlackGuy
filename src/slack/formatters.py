@@ -325,9 +325,14 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                     f"• `{mention} code add Oxiom/myRepo tag:autocode every 6h -> #dev`\n"
                     f"• `{mention} code add Oxiom tag:autocode every 6h` — auto-detect repo from work item\n"
                     f"• `{mention} code list` / `{mention} code run <name>` / `{mention} code run <name> #12345`\n"
+                    f"• `{mention} code run <name> #12345 --interactive` — conversational mode via Slack thread\n"
+                    f"• `{mention} code sessions` — list active interactive sessions\n"
+                    f"• `{mention} code cancel <name>` — cancel an interactive session\n"
                     f"• `{mention} code pause/resume/remove <name>`\n"
                     f"• `{mention} code history <name>` / `{mention} code repos [project]`\n"
                     "Creates draft PRs with work item links. Human review required before merge.\n"
+                    "Interactive mode: Claude Code posts questions in a thread — reply to continue, "
+                    "say \"create PR\" to finalize, or \"cancel\" to abort.\n"
                 ),
             },
         },

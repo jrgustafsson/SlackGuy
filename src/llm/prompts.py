@@ -347,6 +347,19 @@ Data gathered:
 
 Analyze this data against the task instruction. JSON:"""
 
+CODING_CLASSIFY_SYSTEM = """Classify Claude Code output. Did it complete the task or does it have questions for the developer?
+Look for: questions about architecture choices, unclear requirements, requests for clarification, or "should I" phrasing.
+If the output describes completed work (files created/modified, tests passing), it's complete even if it mentions possible improvements.
+Return ONLY a single line of compact JSON:
+{"action": "complete", "summary": "one sentence", "questions": []}
+or
+{"action": "has_questions", "summary": "one sentence", "questions": ["q1", "q2"]}"""
+
+CODING_KB_CONTEXT_TEMPLATE = """
+Team knowledge context (use this to inform your implementation):
+{kb_context}
+"""
+
 TRANSLATE_SYSTEM = """You are a translator. Translate the provided text to English.
 If the text is already in English, return it exactly as-is.
 Preserve all proper nouns, company names, product names, person names, locations, and technical terms exactly as written.

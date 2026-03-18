@@ -20,30 +20,18 @@ class CodingResult:
     files_changed: int = 0
     duration_seconds: int = 0
     cost_usd: float = 0.0
+    session_id: str = ""
 
 
-async def run_claude_code(
+async def _execute_claude(
+    cmd: list[str],
     worktree_dir: str,
-    prompt: str,
-    timeout_minutes: int | None = None,
+    timeout_minutes: int,
 ) -> CodingResult:
-    """Run Claude Code CLI in the given directory and return the result."""
-    if timeout_minutes is None:
-        timeout_minutes = settings.coding_default_timeout_minutes
-
-    allowed_tools = settings.coding_allowed_tools
-
-    cmd = [
-        "claude",
-        "-p", prompt,
-        "--output-format", "json",
-        "--max-turns", "50",
-        "--allowedTools", allowed_tools,
-    ]
-
+    """Execute a Claude Code CLI command and return the result."""
     logger.info(
-        "Starting Claude Code in %s (timeout=%dm, tools=%s)",
-        worktree_dir, timeout_minutes, allowed_tools,
+        "Starting Claude Code in %s (timeout=%dm)",
+        worktree_dir, timeout_minutes,
     )
 
     start = time.monotonic()
@@ -82,11 +70,13 @@ async def run_claude_code(
         proc.returncode, elapsed, len(stdout),
     )
 
-    # Parse JSON output to extract cost info
+    # Parse JSON output to extract cost and session_id
     cost = 0.0
+    session_id = ""
     try:
         data = json.loads(stdout)
         cost = data.get("cost_usd", 0.0) or 0.0
+        session_id = data.get("session_id", "") or ""
     except (json.JSONDecodeError, TypeError):
         pass
 
@@ -97,7 +87,50 @@ async def run_claude_code(
         stderr=stderr,
         duration_seconds=elapsed,
         cost_usd=cost,
+        session_id=session_id,
     )
+
+
+async def run_claude_code(
+    worktree_dir: str,
+    prompt: str,
+    timeout_minutes: int | None = None,
+) -> CodingResult:
+    """Run Claude Code CLI in the given directory and return the result."""
+    if timeout_minutes is None:
+        timeout_minutes = settings.coding_default_timeout_minutes
+
+    cmd = [
+        "claude",
+        "-p", prompt,
+        "--output-format", "json",
+        "--max-turns", "50",
+        "--allowedTools", settings.coding_allowed_tools,
+    ]
+
+    return await _execute_claude(cmd, worktree_dir, timeout_minutes)
+
+
+async def resume_claude_code(
+    worktree_dir: str,
+    session_id: str,
+    prompt: str,
+    timeout_minutes: int | None = None,
+) -> CodingResult:
+    """Resume a Claude Code session with follow-up input."""
+    if timeout_minutes is None:
+        timeout_minutes = settings.coding_default_timeout_minutes
+
+    cmd = [
+        "claude",
+        "-p", prompt,
+        "--resume", session_id,
+        "--output-format", "json",
+        "--max-turns", "50",
+        "--allowedTools", settings.coding_allowed_tools,
+    ]
+
+    return await _execute_claude(cmd, worktree_dir, timeout_minutes)
 
 
 # Env vars that are safe for Claude Code to inherit (non-secret).

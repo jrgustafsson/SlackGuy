@@ -217,6 +217,15 @@ def register_handlers(app: App):
             _handle_message(event, say, client, scope="private")
             return
 
+        # Coding session thread interception — takes priority over normal thread continuation
+        if event.get("thread_ts") and not event.get("bot_id") and not event.get("subtype"):
+            text = _clean_message(event.get("text", ""))
+            if text and _check_and_handle_coding_reply(
+                text, event.get("user", ""), event.get("channel", ""),
+                say, event["thread_ts"],
+            ):
+                return
+
         # Thread continuation — respond without @mention if the bot
         # already participated and the conversation is 1-on-1 with the user
         if event.get("thread_ts") and not event.get("bot_id") and not event.get("subtype"):
@@ -368,6 +377,108 @@ def _handle_message(event: dict, say, client, scope: str):
     except Exception:
         logger.exception("Error handling message")
         _say_blocks(say, error_block("Something went wrong. Please try again."), thread_ts, "Error")
+
+
+_CODING_FINALIZE_RE = re.compile(
+    r"^(create\s+(the\s+)?pr|looks?\s+good|ship\s+it|lgtm|finalize|done|merge\s+it)\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+_CODING_CANCEL_RE = re.compile(
+    r"^(cancel|abort|stop|nevermind|never\s+mind)\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _check_and_handle_coding_reply(
+    text: str, user_id: str, channel_id: str, say, thread_ts: str,
+) -> bool:
+    """Check if this thread has an active coding session and handle the reply.
+
+    Returns True if a coding session was found and handled, False otherwise.
+    """
+    from src.coding.pipeline import get_active_session
+
+    session = _run_async(get_active_session(channel_id, thread_ts))
+    if not session:
+        return False
+
+    logger.info(
+        "Coding session reply in thread %s: %s (WI#%d)",
+        thread_ts, text[:80], session.work_item_id,
+    )
+
+    if _CODING_FINALIZE_RE.match(text.strip()):
+        _handle_coding_finalize(channel_id, thread_ts, say)
+    elif _CODING_CANCEL_RE.match(text.strip()):
+        _handle_coding_cancel(channel_id, thread_ts, say)
+    else:
+        _handle_coding_resume(text, channel_id, thread_ts, say)
+
+    return True
+
+
+def _handle_coding_resume(text: str, channel_id: str, thread_ts: str, say):
+    """Resume a coding session with the user's reply."""
+    from src.coding.pipeline import resume_coding_session
+
+    say(text=":hourglass_flowing_sand: Resuming Claude Code...", thread_ts=thread_ts)
+
+    result = _run_async(resume_coding_session(channel_id, thread_ts, text))
+
+    if result.status == "waiting_for_reply":
+        say(text=result.claude_output or "Claude Code has more questions.", thread_ts=thread_ts)
+    elif result.status == "complete_pending_pr":
+        say(
+            text=(
+                ":white_check_mark: Claude Code is done! "
+                "Reply *\"create PR\"* to create a draft PR, or *\"cancel\"* to discard."
+            ),
+            thread_ts=thread_ts,
+        )
+    elif result.status == "error":
+        say(text=f":x: Error: {result.error_message}", thread_ts=thread_ts)
+    else:
+        say(text=f"Session status: {result.status}", thread_ts=thread_ts)
+
+
+def _handle_coding_finalize(channel_id: str, thread_ts: str, say):
+    """Finalize a coding session — commit, push, create PR."""
+    from src.coding.pipeline import finalize_coding_session
+
+    say(text=":hourglass_flowing_sand: Creating PR...", thread_ts=thread_ts)
+
+    result = _run_async(finalize_coding_session(channel_id, thread_ts))
+
+    if result.status == "success":
+        text = (
+            f":white_check_mark: *PR created for #{result.work_item_id} {result.work_item_title}*\n"
+            f"Branch: `{result.branch_name}` | Files: {result.files_changed}"
+        )
+        if result.pr_url:
+            text += f"\nDraft PR: {result.pr_url}"
+        say(text=text, thread_ts=thread_ts)
+    elif result.status == "no_changes":
+        say(
+            text=f":grey_question: No file changes to commit for #{result.work_item_id}.",
+            thread_ts=thread_ts,
+        )
+    else:
+        say(text=f":x: Failed to create PR: {result.error_message}", thread_ts=thread_ts)
+
+
+def _handle_coding_cancel(channel_id: str, thread_ts: str, say):
+    """Cancel a coding session."""
+    from src.coding.pipeline import cancel_coding_session
+
+    result = _run_async(cancel_coding_session(channel_id, thread_ts))
+
+    if result.status == "cancelled":
+        say(
+            text=f":stop_sign: Coding session cancelled for #{result.work_item_id} {result.work_item_title}.",
+            thread_ts=thread_ts,
+        )
+    else:
+        say(text=f":x: Failed to cancel: {result.error_message}", thread_ts=thread_ts)
 
 
 def _handle_remind(event, text, user_id, channel_id, say, client, thread_ts):

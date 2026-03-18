@@ -39,14 +39,15 @@ _ADD_PROJECT_RE = re.compile(
 )
 # Parse: code <action> <name> [#id]
 _ACTION_RE = re.compile(
-    r"^code\s+(remove|delete|pause|resume|history)\s+(\S+)\s*$",
+    r"^code\s+(remove|delete|pause|resume|history|cancel)\s+(\S+)\s*$",
     re.IGNORECASE,
 )
-# Parse: code run <name> [#12345]
+# Parse: code run <name> [#12345] [--interactive|-i]
 _RUN_RE = re.compile(
-    r"^code\s+run\s+(\S+)\s*(?:#(\d+))?\s*$",
+    r"^code\s+run\s+(\S+)\s*(?:#(\d+))?\s*(?:--interactive|-i)?\s*$",
     re.IGNORECASE,
 )
+_RUN_INTERACTIVE_RE = re.compile(r"(?:--interactive|-i)\s*$", re.IGNORECASE)
 # Parse optional "-> #channel" suffix
 _CHANNEL_SUFFIX_RE = re.compile(
     r"\s*->\s*(?:<#(\w+)\|[^>]*>|#?(\S+))\s*$",
@@ -71,6 +72,11 @@ def handle_coding_task(text: str, user_id: str, channel_id: str, say, thread_ts=
         r"^code\s+(list|status)\s*$", cleaned, re.IGNORECASE
     ):
         _handle_list(say, thread_ts)
+        return
+
+    # Sessions
+    if re.match(r"^code\s+sessions?\s*$", cleaned, re.IGNORECASE):
+        _handle_sessions(say, thread_ts)
         return
 
     # Repos
@@ -110,7 +116,8 @@ def handle_coding_task(text: str, user_id: str, channel_id: str, say, thread_ts=
     if m:
         name = m.group(1)
         wi_id = int(m.group(2)) if m.group(2) else None
-        _handle_run(name, wi_id, say, thread_ts)
+        interactive = bool(_RUN_INTERACTIVE_RE.search(cleaned))
+        _handle_run(name, wi_id, say, thread_ts, channel_id, interactive)
         return
 
     # Action commands
@@ -126,6 +133,8 @@ def handle_coding_task(text: str, user_id: str, channel_id: str, say, thread_ts=
             _handle_resume(name, say, thread_ts)
         elif action == "history":
             _handle_history(name, say, thread_ts)
+        elif action == "cancel":
+            _handle_cancel_session(name, say, thread_ts)
         return
 
     say(
@@ -137,8 +146,11 @@ def handle_coding_task(text: str, user_id: str, channel_id: str, say, thread_ts=
             "• `code list`\n"
             "• `code run <name>` — trigger immediate poll\n"
             "• `code run <name> #12345` — run for specific work item\n"
+            "• `code run <name> #12345 --interactive` — interactive mode (Slack thread conversation)\n"
+            "• `code sessions` — list active interactive sessions\n"
             "• `code pause/resume <name>`\n"
             "• `code remove <name>`\n"
+            "• `code cancel <name>` — cancel an active interactive session\n"
             "• `code history <name>` — last 10 runs\n"
             "• `code repos [project]` — list available repos\n"
             "\n"
@@ -272,20 +284,25 @@ def _handle_repos(text: str, say, thread_ts):
     say(text="\n".join(lines) if lines else "No repos found.", thread_ts=thread_ts)
 
 
-def _handle_run(name: str, wi_id: int | None, say, thread_ts):
+def _handle_run(name: str, wi_id: int | None, say, thread_ts, channel_id: str = "", interactive: bool = False):
     config = run_async(load_coding_task(name))
     if not config:
         say(text=f"Coding task `{name}` not found.", thread_ts=thread_ts)
         return
 
     wi_label = f" for WI #{wi_id}" if wi_id else ""
-    say(text=f":hourglass_flowing_sand: Running `{name}`{wi_label}...", thread_ts=thread_ts)
+    mode_label = " (interactive)" if interactive else ""
+    say(text=f":hourglass_flowing_sand: Running `{name}`{wi_label}{mode_label}...", thread_ts=thread_ts)
 
     from src.slack.app import get_slack_client
     from src.coding.pipeline import run_coding_pipeline
 
     slack_client = get_slack_client()
-    results = run_async(run_coding_pipeline(config, slack_client, wi_id))
+    results = run_async(run_coding_pipeline(
+        config, slack_client, wi_id,
+        interactive=interactive,
+        interactive_channel_id=channel_id,
+    ))
 
     if not results:
         say(text=f"No eligible work items found for `{name}`.", thread_ts=thread_ts)
@@ -301,6 +318,8 @@ def _handle_run(name: str, wi_id: int | None, say, thread_ts):
                 text += f"\nDraft PR: {r.pr_url}"
         elif r.status == "no_changes":
             text = f":grey_question: #{r.work_item_id} {r.work_item_title} — no changes produced"
+        elif r.status == "waiting_for_reply":
+            text = f":speech_balloon: #{r.work_item_id} {r.work_item_title} — waiting for your reply in thread"
         else:
             text = f":x: #{r.work_item_id} {r.work_item_title} — {r.error_message or 'failed'}"
         say(text=text, thread_ts=thread_ts)
@@ -413,3 +432,77 @@ def _handle_history(name, say, thread_ts):
         lines.append(line)
 
     say(text="\n".join(lines), thread_ts=thread_ts)
+
+
+def _handle_sessions(say, thread_ts):
+    """List active interactive coding sessions."""
+    from src.coding.pipeline import get_active_sessions
+
+    sessions = run_async(get_active_sessions())
+    if not sessions:
+        say(text="No active interactive coding sessions.", thread_ts=thread_ts)
+        return
+
+    lines = [f":speech_balloon: *Active coding sessions ({len(sessions)}):*"]
+    for s in sessions:
+        ts = s.last_activity_at.strftime("%Y-%m-%d %H:%M") if s.last_activity_at else "?"
+        state = s.conversation_state or "?"
+        iterations = s.iteration_count or 0
+        line = f"  • WI#{s.work_item_id} {s.work_item_title or ''} — {state} (iter={iterations}, last={ts})"
+        if s.task_name:
+            line = f"  • `{s.task_name}` " + line[4:]
+        lines.append(line)
+
+    say(text="\n".join(lines), thread_ts=thread_ts)
+
+
+def _handle_cancel_session(name: str, say, thread_ts):
+    """Cancel an active interactive session by task name or WI#."""
+    from sqlalchemy import select
+    from src.db.models import CodingRun
+    from src.db.database import async_session
+
+    async def _find_and_cancel():
+        async with async_session() as session:
+            # Try to find by task name first, then by WI ID
+            stmt = (
+                select(CodingRun)
+                .where(
+                    CodingRun.conversation_state.in_(["waiting_for_reply", "in_progress"]),
+                )
+            )
+            # Check if name looks like a WI ID
+            if name.startswith("#") and name[1:].isdigit():
+                stmt = stmt.where(CodingRun.work_item_id == int(name[1:]))
+            elif name.isdigit():
+                stmt = stmt.where(CodingRun.work_item_id == int(name))
+            else:
+                stmt = stmt.where(CodingRun.task_name == name)
+
+            result = await session.execute(stmt)
+            run = result.scalars().first()
+
+            if not run:
+                return None
+            return run.slack_channel_id, run.slack_thread_ts
+
+    found = run_async(_find_and_cancel())
+    if not found:
+        say(text=f"No active interactive session found for `{name}`.", thread_ts=thread_ts)
+        return
+
+    channel_id, session_thread_ts = found
+    if not channel_id or not session_thread_ts:
+        say(text=f"Session found but missing thread info.", thread_ts=thread_ts)
+        return
+
+    from src.coding.pipeline import cancel_coding_session
+    result = run_async(cancel_coding_session(channel_id, session_thread_ts))
+
+    if result.status == "cancelled":
+        say(
+            text=f":stop_sign: Session cancelled for WI#{result.work_item_id} {result.work_item_title}.",
+            thread_ts=thread_ts,
+        )
+    else:
+        say(text=f":x: Failed to cancel: {result.error_message}", thread_ts=thread_ts)
