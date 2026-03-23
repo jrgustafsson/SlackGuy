@@ -112,7 +112,7 @@ async def answer_question(
         prompt_template.format(context=context, question=prompt_question),
         system=SYNTHESIS_SYSTEM.format(**_system_context()),
         model=settings.synthesis_model,
-        max_tokens=1500,
+        max_tokens=8192,
         operation="query_synthesis",
     )
 
@@ -158,7 +158,7 @@ async def discover_relationships(
         prompt_template.format(context=context, question=question),
         system=SYNTHESIS_SYSTEM.format(**_system_context()),
         model=settings.synthesis_model,
-        max_tokens=1500,
+        max_tokens=8192,
         operation="relationship_query",
     )
 
@@ -238,7 +238,7 @@ async def answer_db_question(
         prompt,
         system=DB_SYNTHESIS_SYSTEM.format(**_system_context()),
         model=settings.synthesis_model,
-        max_tokens=1500,
+        max_tokens=8192,
         operation="db_synthesis",
     )
 

@@ -293,7 +293,7 @@ async def _generate_digest(project_filter: str | None = None) -> tuple[str, int,
         ),
         system=DIGEST_SYSTEM,
         model=settings.synthesis_model,
-        max_tokens=1500,
+        max_tokens=8192,
         operation="digest",
     )
 

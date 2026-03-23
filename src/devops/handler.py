@@ -73,7 +73,7 @@ async def handle_devops_question(
         ),
         system=DEVOPS_SYNTHESIS_SYSTEM,
         model=settings.synthesis_model,
-        max_tokens=1500,
+        max_tokens=8192,
         operation="devops_synthesis",
     )
 

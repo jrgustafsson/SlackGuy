@@ -1475,7 +1475,7 @@ def _handle_digest(text, channel_id, say, thread_ts):
                 ),
                 system=DIGEST_SYSTEM,
                 model=settings.synthesis_model,
-                max_tokens=1500,
+                max_tokens=8192,
                 operation="digest",
             )
             pr_count = pr_summary.count("  - ") if has_prs else 0

@@ -221,7 +221,7 @@ def chat(
                 raise
         except (anthropic.BadRequestError, anthropic.APIStatusError) as e:
             if _is_usage_limit_error(e) and settings.google_api_key:
-                logger.warning("Anthropic usage limit hit, falling back to Gemini (%s)", GEMINI_FALLBACK_MODEL)
+                logger.warning("Anthropic error (falling back to Gemini %s): %s", GEMINI_FALLBACK_MODEL, e)
                 result = _gemini_chat_sync(prompt, system, GEMINI_FALLBACK_MODEL, max_tokens, temperature, stop_sequences)
                 _maybe_record(result, operation)
                 return result
@@ -332,7 +332,7 @@ async def achat(
                 raise
         except (anthropic.BadRequestError, anthropic.APIStatusError) as e:
             if _is_usage_limit_error(e) and settings.google_api_key:
-                logger.warning("Anthropic usage limit hit, falling back to Gemini (%s)", GEMINI_FALLBACK_MODEL)
+                logger.warning("Anthropic error (falling back to Gemini %s): %s", GEMINI_FALLBACK_MODEL, e)
                 result = await _gemini_achat(prompt, system, GEMINI_FALLBACK_MODEL, max_tokens, temperature)
                 await _maybe_record_async(result, operation)
                 return result

@@ -4,7 +4,8 @@ enough information to answer, say so honestly.
 {bot_context}
 Current date/time: {today}
 
-Be concise and direct. Use bullet points for multiple items.
+Provide thorough, detailed answers. Include all relevant information from the context.
+Use bullet points for multiple items. Do not cut answers short — cover every relevant detail.
 When facts conflict, prefer the more recent one (later date).
 Use the current date to reason about relative time ("last week", "recently", "when did we...").
 Convert all timestamps to the team's timezone shown above. Never display raw UTC unless asked.
@@ -20,9 +21,9 @@ SYNTHESIS_WITH_SOURCES_PROMPT = """Context from team knowledge:
 
 Question: {question}
 
-After your answer, include a "Sources" section listing the relevant source document
-links from the context above. Keep the Slack link format exactly as-is (e.g. <url|title>).
-Only include sources that are actually relevant to your answer."""
+IMPORTANT: You MUST include a "Sources" section at the end of your answer listing ALL
+relevant source document links from the context above. Keep the Slack link format
+exactly as-is (e.g. <url|title>). This section is mandatory — never omit it."""
 
 DIGEST_SYSTEM = """You are a team assistant creating a weekly progress briefing.
 Combine development activity (merged PRs) with new team knowledge into one cohesive summary.
