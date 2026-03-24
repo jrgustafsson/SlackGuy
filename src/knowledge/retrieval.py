@@ -92,8 +92,10 @@ async def answer_question(
 
     context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
 
-    # Resolve source links for appending after the LLM answer
+    # Resolve source links — included in context for inline references
     source_links = await _find_source_links_from_results(results)
+    if source_links:
+        context += "\n\nAvailable source links:\n" + source_links
 
     # Build the prompt with optional thread conversation context
     prompt_question = question
@@ -149,6 +151,8 @@ async def discover_relationships(
         source_links = await _find_source_links_from_results(search_results, connector_only=True)
     else:
         source_links = await _find_source_links(question, connector_only=True)
+    if source_links:
+        context += "\n\nAvailable source links:\n" + source_links
 
     answer = await achat(
         SYNTHESIS_PROMPT.format(context=context, question=question),

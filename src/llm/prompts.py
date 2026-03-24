@@ -9,7 +9,9 @@ Use bullet points for multiple items. Do not cut answers short — cover every r
 When facts conflict, prefer the more recent one (later date).
 Use the current date to reason about relative time ("last week", "recently", "when did we...").
 Convert all timestamps to the team's timezone shown above. Never display raw UTC unless asked.
-Do not mention "the context" or "the knowledge base" - just answer naturally as if you know it."""
+Do not mention "the context" or "the knowledge base" - just answer naturally as if you know it.
+When source links are available in the context, reference them inline where relevant
+(e.g. "the design docs are here: <url|title>"). Keep the Slack link format exactly as provided."""
 
 SYNTHESIS_PROMPT = """Context from team knowledge:
 {context}
