@@ -17,6 +17,18 @@ MIN_SCORE = 1
 # documentation, or long-form text that happens to contain a keyword.
 MAX_QUERY_LENGTH = 300
 
+# Questions containing these words are asking about static knowledge (documents,
+# designs, wiki pages) — not live database data. Skip DB routing entirely.
+KB_SKIP_KEYWORDS = re.compile(
+    r"\b(?:sharepoint|wiki|devops|confluence|document|documents|documentation"
+    r"|design|designs|schematic|schematics|diagram|diagrams|drawing|drawings"
+    r"|specification|specifications|spec|specs|datasheet|datasheets"
+    r"|manual|manuals|guide|guides|readme|changelog"
+    r"|architecture|pinout|bom|bill of materials"
+    r"|where.{0,20}(?:find|located|stored|saved|shared|published))\b",
+    re.IGNORECASE,
+)
+
 
 def route_question(
     question: str,
@@ -37,6 +49,11 @@ def route_question(
                 logger.info("Explicit DB override matched: %s", cfg.name)
                 return [cfg], cleaned
         logger.warning("Explicit DB override '%s' not found in configs", db_name)
+        return [], question
+
+    # Questions about documents, designs, wikis etc. go straight to knowledge base
+    if KB_SKIP_KEYWORDS.search(question):
+        logger.info("External DB: skipping — question refers to static knowledge (docs/designs/wiki)")
         return [], question
 
     # Long messages are learnings/documentation, not DB queries
