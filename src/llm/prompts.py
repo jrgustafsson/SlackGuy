@@ -16,15 +16,6 @@ SYNTHESIS_PROMPT = """Context from team knowledge:
 
 Question: {question}"""
 
-SYNTHESIS_WITH_SOURCES_PROMPT = """Context from team knowledge:
-{context}
-
-Question: {question}
-
-IMPORTANT: You MUST include a "Sources" section at the end of your answer listing ALL
-relevant source document links from the context above. Keep the Slack link format
-exactly as-is (e.g. <url|title>). This section is mandatory — never omit it."""
-
 DIGEST_SYSTEM = """You are a team assistant creating a weekly progress briefing.
 Combine development activity (merged PRs) with new team knowledge into one cohesive summary.
 Structure the briefing by project/theme. Be concise and highlight accomplishments.

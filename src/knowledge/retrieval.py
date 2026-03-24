@@ -20,7 +20,6 @@ from src.llm.prompts import (
     DB_SYNTHESIS_SYSTEM,
     SYNTHESIS_PROMPT,
     SYNTHESIS_SYSTEM,
-    SYNTHESIS_WITH_SOURCES_PROMPT,
 )
 
 logger = logging.getLogger(__name__)
@@ -93,10 +92,8 @@ async def answer_question(
 
     context = _format_context(results, max_chars=MAX_CONTEXT_CHARS)
 
-    # Always include source links so users can verify and trace information
+    # Resolve source links for appending after the LLM answer
     source_links = await _find_source_links_from_results(results)
-    if source_links:
-        context += "\n\nSources:\n" + source_links
 
     # Build the prompt with optional thread conversation context
     prompt_question = question
@@ -106,15 +103,17 @@ async def answer_question(
             f"Current question: {question}"
         )
 
-    # Only ask the LLM to include a Sources section when we have actual source links
-    prompt_template = SYNTHESIS_WITH_SOURCES_PROMPT if source_links else SYNTHESIS_PROMPT
     answer = await achat(
-        prompt_template.format(context=context, question=prompt_question),
+        SYNTHESIS_PROMPT.format(context=context, question=prompt_question),
         system=SYNTHESIS_SYSTEM.format(**_system_context()),
         model=settings.synthesis_model,
         max_tokens=8192,
         operation="query_synthesis",
     )
+
+    # Always append source links programmatically so they are never lost
+    if source_links:
+        answer += "\n\n*Sources:*\n" + source_links
 
     await _log_query(question, answer, user_id, channel_id, start)
     return answer
@@ -150,17 +149,17 @@ async def discover_relationships(
         source_links = await _find_source_links_from_results(search_results, connector_only=True)
     else:
         source_links = await _find_source_links(question, connector_only=True)
-    if source_links:
-        context += "\n\nSource documents:\n" + source_links
 
-    prompt_template = SYNTHESIS_WITH_SOURCES_PROMPT if source_links else SYNTHESIS_PROMPT
     answer = await achat(
-        prompt_template.format(context=context, question=question),
+        SYNTHESIS_PROMPT.format(context=context, question=question),
         system=SYNTHESIS_SYSTEM.format(**_system_context()),
         model=settings.synthesis_model,
         max_tokens=8192,
         operation="relationship_query",
     )
+
+    if source_links:
+        answer += "\n\n*Sources:*\n" + source_links
 
     await _log_query(question, answer, user_id, channel_id, start)
     return answer
