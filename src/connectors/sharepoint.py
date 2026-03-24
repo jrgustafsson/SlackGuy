@@ -164,6 +164,43 @@ class SharePointConnector(BaseConnector):
                 drive_ids.append(drive["id"])
         return drive_ids
 
+    async def upload_file(
+        self,
+        drive_id: str,
+        folder_path: str,
+        filename: str,
+        content: bytes,
+        content_type: str = "text/markdown",
+    ) -> dict:
+        """Upload or overwrite a file in a SharePoint drive.
+
+        Uses the simple upload endpoint (files < 4 MB).
+        Creates the file if it doesn't exist, overwrites if it does.
+        Returns the Graph API response with 'id', 'webUrl', 'eTag'.
+        """
+        client = self._get_client()
+        if folder_path:
+            path = f"{folder_path}/{filename}"
+        else:
+            path = filename
+        url = f"{GRAPH_BASE}/drives/{drive_id}/items/root:/{path}:/content"
+        resp = await client.put(
+            url,
+            content=content,
+            headers={"Content-Type": content_type},
+        )
+        resp.raise_for_status()
+        result = resp.json()
+        logger.info(
+            "Uploaded '%s' to drive %s (%d bytes, url=%s)",
+            path, drive_id, len(content), result.get("webUrl", ""),
+        )
+        return result
+
+    async def list_drive_items_flat(self, drive_id: str) -> list[dict]:
+        """List all files in a drive recursively. Public wrapper for sync_publish_drive."""
+        return await self._list_drive_items(drive_id)
+
     async def close(self) -> None:
         if self._client:
             await self._client.aclose()

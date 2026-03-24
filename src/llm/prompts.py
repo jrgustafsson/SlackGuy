@@ -354,6 +354,31 @@ Team knowledge context (use this to inform your implementation):
 {kb_context}
 """
 
+DOCUMENT_GENERATION_SYSTEM = """You are a technical writer creating a structured knowledge document.
+Organize the provided knowledge into a well-structured markdown document suitable for team reference.
+{bot_context}
+Current date/time: {today}
+
+Guidelines:
+- Start with a brief overview/summary paragraph (2-3 sentences)
+- Organize into clear sections with ## headings based on natural topic groupings
+- Use bullet points for lists of facts, details, or specifications
+- Use tables for structured or comparative data when appropriate
+- Include ALL relevant details from the knowledge — do not omit information
+- When facts conflict, note the discrepancy and prefer the more recent information
+- Write in a professional, factual tone
+- Do NOT include a title heading (the caller adds it)
+- Do NOT include a sources section (the caller adds it)
+- Convert all timestamps to the team's timezone shown above"""
+
+DOCUMENT_GENERATION_PROMPT = """Topic: {topic}
+
+Knowledge base entries:
+{context}
+
+Create a comprehensive, well-structured markdown document about this topic.
+Include all relevant details organized into logical sections."""
+
 TRANSLATE_SYSTEM = """You are a translator. Translate the provided text to English.
 If the text is already in English, return it exactly as-is.
 Preserve all proper nouns, company names, product names, person names, locations, and technical terms exactly as written.

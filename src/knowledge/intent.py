@@ -196,6 +196,20 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
             "task remove my-task",
         ],
     },
+    "PUBLISH_DOC": {
+        "patterns": [
+            r"^doc(?:ument)?\s+(publish|generate|create|refresh|update|list|remove|delete|auto)\b",
+            r"^publish\s+doc(?:ument)?\b",
+        ],
+        "description": "Publish or manage knowledge documents on SharePoint",
+        "examples": [
+            "doc publish Acme Corp",
+            "doc publish OTA updates to IoT/Docs",
+            "doc list",
+            "doc refresh Acme Corp",
+            "doc auto Acme every 12h",
+        ],
+    },
     "CODING_TASK": {
         "patterns": [
             r"^code\s+(add|remove|delete|list|run|pause|resume|history|repos?|status|sessions?|cancel)\b",
@@ -320,6 +334,7 @@ _COMMAND_KEYWORD_RE = re.compile(
     r"|monit(?:or|ors|oring)\b"
     r"|tasks?\s+(add|remove|delete|list|check|pause|resume|history|update|status)\b"
     r"|code\s+(add|remove|delete|list|run|pause|resume|history|repos?|status|sessions?|cancel)\b"
+    r"|doc(?:ument)?\s+(publish|generate|create|refresh|update|list|remove|delete|auto)\b"
     r"|(?:prep(?:are)?|meeting\s+prep)\s+(?:for\s+)?(?:the\s+)?(?:meeting|call)?"
     r")\b",
     re.IGNORECASE,

@@ -220,3 +220,37 @@ class CodingRun(Base):
         Index("idx_coding_runs_thread", "slack_channel_id", "slack_thread_ts"),
         Index("idx_coding_runs_state", "conversation_state"),
     )
+
+
+class PublishedDocument(Base):
+    __tablename__ = "published_documents"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    topic: Mapped[str] = mapped_column(String(500), nullable=False)
+    connector_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    drive_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    file_path: Mapped[str] = mapped_column(String(1000), nullable=False)
+    sharepoint_item_id: Mapped[str | None] = mapped_column(String(500))
+    web_url: Mapped[str | None] = mapped_column(String(2000))
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    last_published: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    auto_refresh: Mapped[bool] = mapped_column(Boolean, default=False)
+    refresh_interval_hours: Mapped[int] = mapped_column(Integer, default=24)
+    created_by: Mapped[str] = mapped_column(String(50), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+    __table_args__ = (
+        Index("idx_published_docs_topic", "topic"),
+        Index(
+            "idx_published_docs_connector_path",
+            "connector_name", "file_path",
+            unique=True,
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return f"<PublishedDocument {self.topic} -> {self.file_path}>"

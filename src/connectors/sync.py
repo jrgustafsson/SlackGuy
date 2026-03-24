@@ -273,6 +273,29 @@ async def sync_connector(config: ConnectorConfig) -> int:
                 skipped_count += 1
                 continue
 
+            # Skip re-ingesting the bot's own unchanged published documents
+            try:
+                from src.knowledge.publish import is_bot_published_document
+                bot_hash = await is_bot_published_document(doc.web_url, doc.external_id)
+                if bot_hash is not None:
+                    import hashlib as _hl
+                    current_hash = _hl.sha256(text.encode()).hexdigest()[:16]
+                    if current_hash == bot_hash:
+                        logger.info(
+                            "Skipping bot-published doc '%s' — content unchanged",
+                            doc.title,
+                        )
+                        await _upsert_connector_doc(
+                            config.name, doc, sync_status="synced", error_message=None,
+                        )
+                        skipped_count += 1
+                        continue
+                    logger.info(
+                        "Bot-published doc '%s' was edited — re-ingesting", doc.title,
+                    )
+            except Exception:
+                logger.debug("Published doc check failed, proceeding with normal ingestion")
+
             # Ingest into Graphiti + PostgreSQL
             learning = await _ingest_document(text, doc, config)
             logger.info(
@@ -358,3 +381,140 @@ async def sync_all_connectors(configs: list[ConnectorConfig]) -> dict[str, int]:
         count = await sync_connector(config)
         results[config.name] = count
     return results
+
+
+async def sync_publish_drive() -> int:
+    """Sync the dedicated publish drive — ingest all .md files.
+
+    Scans the entire drive recursively, ingests new/changed markdown files,
+    and skips bot-published documents whose content hasn't changed.
+    """
+    from src.config import settings
+    from src.connectors import get_configs
+
+    drive_id = settings.publish_drive_id
+    if not drive_id:
+        return 0
+
+    # Find a SharePoint connector to borrow credentials from
+    configs = get_configs()
+    sp_configs = [c for c in configs if c.type == "sharepoint"]
+    if not sp_configs:
+        logger.warning("Publish drive sync: no SharePoint connector configured")
+        return 0
+
+    config = sp_configs[0]
+    connector = SharePointConnector(config)
+    await connector.authenticate()
+
+    try:
+        items = await connector.list_drive_items_flat(drive_id)
+    except Exception:
+        logger.exception("Publish drive sync: failed to list drive items")
+        await connector.close()
+        return 0
+
+    # Filter to .md files only
+    md_items = [
+        item for item in items
+        if item.get("name", "").lower().endswith(".md") and "file" in item
+    ]
+
+    if not md_items:
+        logger.info("Publish drive sync: no .md files found")
+        await connector.close()
+        return 0
+
+    logger.info("Publish drive sync: found %d .md files", len(md_items))
+
+    connector_name = f"publish_drive"
+    synced = 0
+
+    for item in md_items:
+        doc = DocumentInfo(
+            external_id=item["id"],
+            title=item.get("name", ""),
+            web_url=item.get("webUrl", ""),
+            modified_at=item.get("lastModifiedDateTime", ""),
+            modified_by=item.get("lastModifiedBy", {}).get("user", {}).get("displayName", ""),
+            size_bytes=item.get("size", 0),
+            file_extension=".md",
+        )
+
+        # Check if already synced with same modification time
+        from sqlalchemy import select as sa_select
+
+        async with async_session() as session:
+            result = await session.execute(
+                sa_select(ConnectorDocument).where(
+                    ConnectorDocument.connector_name == connector_name,
+                    ConnectorDocument.external_id == doc.external_id,
+                )
+            )
+            existing = result.scalar_one_or_none()
+
+        if existing and existing.last_modified == doc.modified_at:
+            continue
+
+        try:
+            # Download the file
+            url = f"https://graph.microsoft.com/v1.0/drives/{drive_id}/items/{doc.external_id}/content"
+            client = connector._get_client()
+            resp = await client.get(url, follow_redirects=True)
+            resp.raise_for_status()
+            text = resp.content.decode("utf-8", errors="replace")
+
+            if len(text.strip()) < _MIN_TEXT_LENGTH:
+                continue
+
+            # Check if this is bot's own unchanged publish
+            try:
+                from src.knowledge.publish import is_bot_published_document
+                import hashlib as _hl
+
+                bot_hash = await is_bot_published_document(doc.web_url, doc.external_id)
+                if bot_hash is not None:
+                    current_hash = _hl.sha256(text.encode()).hexdigest()[:16]
+                    if current_hash == bot_hash:
+                        logger.debug(
+                            "Publish drive sync: skipping bot-published '%s' — unchanged",
+                            doc.title,
+                        )
+                        await _upsert_connector_doc(
+                            connector_name, doc, sync_status="synced", error_message=None,
+                        )
+                        continue
+                    logger.info(
+                        "Publish drive sync: '%s' was edited — ingesting", doc.title,
+                    )
+            except Exception:
+                logger.debug("Published doc check failed, proceeding with ingestion")
+
+            # Soft-delete old learning if re-syncing
+            if existing and existing.learning_id:
+                async with async_session() as session:
+                    result = await session.execute(
+                        sa_select(Learning).where(Learning.id == existing.learning_id)
+                    )
+                    old = result.scalar_one_or_none()
+                    if old:
+                        old.is_deleted = True
+                        await session.commit()
+
+            # Ingest
+            learning = await _ingest_document(text, doc, config)
+            await _upsert_connector_doc(
+                connector_name, doc, learning.id,
+                sync_status="synced", error_message=None,
+            )
+            synced += 1
+            logger.info(
+                "Publish drive sync: ingested '%s' -> learning %s", doc.title, learning.id,
+            )
+
+        except Exception:
+            logger.exception("Publish drive sync: failed to process '%s'", doc.title)
+
+    await connector.close()
+    logger.info("Publish drive sync complete: %d files ingested", synced)
+    return synced

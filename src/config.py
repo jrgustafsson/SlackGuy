@@ -81,6 +81,11 @@ class Settings(BaseSettings):
     # Document source connectors (SharePoint, etc.)
     connector_config_path: str = "connectors.json"
 
+    # Document publishing (SharePoint)
+    publish_drive_id: str = ""
+    publish_folder: str = ""
+    publish_sync_interval_minutes: int = 30
+
     # Coding tasks (Claude Code + Azure DevOps)
     coding_repos_dir: str = "/app/repos"
     coding_default_timeout_minutes: int = 15

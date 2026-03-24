@@ -320,6 +320,23 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
             "text": {
                 "type": "mrkdwn",
                 "text": (
+                    f"*:page_facing_up: Document Publishing*\n"
+                    f"Publish knowledge as structured documents to SharePoint:\n"
+                    f"• `{mention} doc publish Acme Corp` — generate and upload a document\n"
+                    f"• `{mention} doc publish OTA updates to IoT/Docs` — specify folder\n"
+                    f"• `{mention} doc list` — list all published documents\n"
+                    f"• `{mention} doc refresh Acme Corp` — force re-generate\n"
+                    f"• `{mention} doc auto Acme Corp every 24h` — enable auto-refresh\n"
+                    f"• `{mention} doc remove Acme Corp` — stop tracking\n"
+                    "Human edits on SharePoint are ingested back into the knowledge base.\n"
+                ),
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
                     f"*:robot_face: Coding Tasks (Claude Code)*\n"
                     f"Pick up Azure DevOps work items and auto-implement with Claude Code:\n"
                     f"• `{mention} code add Oxiom/myRepo tag:autocode every 6h -> #dev`\n"

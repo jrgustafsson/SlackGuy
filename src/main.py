@@ -247,6 +247,37 @@ def main():
     # Schedule stale interactive session cleanup (hourly)
     schedule_session_cleanup(scheduler)
 
+    # Schedule document publishing jobs (auto-refresh + drive sync)
+    if settings.publish_drive_id:
+        from datetime import datetime, timedelta, timezone
+        from src.knowledge.publish import schedule_document_refresh
+        from src.connectors.sync import sync_publish_drive
+
+        schedule_document_refresh(scheduler)
+
+        def _run_publish_drive_sync():
+            from src.async_loop import run_async
+            try:
+                count = run_async(sync_publish_drive())
+                if count:
+                    logger.info("Publish drive sync: %d files ingested", count)
+            except Exception:
+                logger.exception("Publish drive sync failed")
+
+        scheduler.add_job(
+            _run_publish_drive_sync,
+            "interval",
+            minutes=settings.publish_sync_interval_minutes,
+            id="publish_drive_sync",
+            next_run_time=datetime.now(timezone.utc) + timedelta(minutes=3),
+        )
+        logger.info(
+            "Document publishing enabled (drive=%s, sync every %dm)",
+            settings.publish_drive_id[:20], settings.publish_sync_interval_minutes,
+        )
+    else:
+        logger.info("Document publishing not configured (PUBLISH_DRIVE_ID not set)")
+
     logger.info("Scheduler started.")
 
     run_async(_reload_reminders())
