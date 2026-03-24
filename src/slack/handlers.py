@@ -660,9 +660,8 @@ def _try_db_question(text, user_id, channel_id, say, thread_ts) -> bool:
     # Generate SQL
     sql = _run_async(generate_sql(cleaned_question, schema_ddl, config.description))
     if not sql:
-        logger.warning("External DB: LLM failed to generate SQL for '%s'", cleaned_question[:100])
-        _say_blocks(say, error_block("Couldn't find relevant data for that question. Try rephrasing?"), thread_ts)
-        return True
+        logger.warning("External DB: LLM failed to generate SQL for '%s' — falling through to knowledge base", cleaned_question[:100])
+        return False
 
     logger.info("External DB: generated SQL:\n%s", sql)
 
@@ -671,9 +670,8 @@ def _try_db_question(text, user_id, channel_id, say, thread_ts) -> bool:
         sql = validate_and_fix(sql, max_rows=config.max_rows, exclude_tables=config.exclude_tables)
         logger.info("External DB: validated SQL:\n%s", sql)
     except SqlValidationError as e:
-        logger.warning("External DB: validation blocked query for %s: %s\nSQL was:\n%s", config.name, e, sql)
-        _say_blocks(say, error_block("Generated an unsafe query and blocked it. Try rephrasing."), thread_ts)
-        return True
+        logger.warning("External DB: validation blocked query for %s: %s — falling through to knowledge base\nSQL was:\n%s", config.name, e, sql)
+        return False
 
     # Execute
     result = _run_async(execute_query(sql, config))
@@ -698,11 +696,8 @@ def _try_db_question(text, user_id, channel_id, say, thread_ts) -> bool:
                 logger.warning("External DB: retry validation blocked: %s", e)
 
     if result.error:
-        if "timed out" in result.error:
-            _say_blocks(say, error_block(f"Query timed out ({config.query_timeout_seconds}s). Try a more specific question."), thread_ts)
-        else:
-            _say_blocks(say, error_block(f"Database query failed: {result.error}"), thread_ts)
-        return True
+        logger.warning("External DB: query failed — falling through to knowledge base: %s", result.error[:200])
+        return False
 
     # If the DB returned 0 rows, fall through to knowledge base
     if result.row_count == 0:
