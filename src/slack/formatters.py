@@ -118,6 +118,10 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                     f"• `{mention} Acme Corp switched to quarterly billing`\n"
                     f"• `{mention} Sensor GW-04 drops MQTT when firmware < 2.1`\n"
                     f"• `{mention} Acme uses billing X, can you save that?` — implicit save works too\n"
+                    "*Visibility:* @mention in a channel = visible to everyone. "
+                    "DM = private (only you can query it). "
+                    "Use `global:` or `public:` prefix in DMs to make it public "
+                    "(e.g. `global: Acme switched to quarterly billing`).\n"
                 ),
             },
         },
