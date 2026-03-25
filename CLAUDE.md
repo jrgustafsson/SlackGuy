@@ -41,7 +41,7 @@ src/
     followup.py        # Follow-up question generation after thread learning
     meeting_prep.py    # Meeting prep briefing from all data sources
     url_learning.py    # Fetch and ingest content from URLs (web, SharePoint, DevOps)
-    reminders.py       # Timed reminders (parsing, scheduling, delivery)
+    reminders.py       # Reminders: one-shot + recurring (monthly/weekly/daily), DM or channel delivery
     publish.py         # Publish knowledge as markdown docs to SharePoint (gather, synthesize, upload)
     publish_handler.py # Slack command handler (doc publish/list/refresh/auto/remove)
   tasks/
@@ -118,6 +118,7 @@ src/
 - **Thread learning**: `learn this thread` fetches full thread via Slack API and ingests all messages as a single episode. After ingestion, the bot generates 2-3 contextual follow-up questions (via `generate_follow_up_questions()`) to encourage adding more detail. Follow-ups only appear for threads with ≥3 messages and only when the LLM detects information gaps (`has_gaps: true`). User replies are classified as regular LEARNINGs — no infinite loop.
 - **Meeting prep**: `prep meeting with <topic>` generates a structured briefing by gathering data from all sources in parallel (KB, CRM/external DB, Azure DevOps, web monitors) via `asyncio.gather()`, then synthesizing with the LLM. Sections: Overview, Recent Activity, Open Items, News & Mentions, Suggested Talking Points. Gracefully skips sections when sources are unavailable.
 - **URL learning**: `learn from <url>` auto-detects URL type (DevOps wiki/repo, SharePoint, web) and fetches content via the appropriate API. SharePoint URLs authenticate via Graph API shares endpoint using existing connector credentials. DevOps URLs use the DevOps client. Web URLs use plain HTTP with HTML stripping. Source URL is preserved on the learning for citations.
+- **Reminders**: One-shot (`remind me in 2 hours`, `tomorrow`, `next week`, `next month`) and recurring (`remind me the 12th every month`, `every Monday`, `daily at 9`). Target: `remind me` sends DM, `remind here`/`remind channel`/`remind everyone` posts to the channel. Recurring uses APScheduler cron triggers; one-shot uses date triggers. Optional `at HH:MM` for time of day (default 09:00 UTC). Recurrence stored in `recurrence` column (e.g., `monthly:12:09:00`), target in `target` column (`dm`|`channel`). Management: `list reminders`, `cancel reminder <short-id>`. Pending reminders reloaded from DB on startup.
 - **Slack formatting**: LLM output is converted from GitHub markdown to Slack mrkdwn: `**bold**` → `*bold*`, `### Header` → `*Header*`, language identifiers stripped from fenced code blocks. Long messages are split into multiple section blocks (3000-char Slack limit per block, 50-block limit per message).
 - **External DB querying**: Questions auto-route to external databases via keyword matching. Claude generates read-only SQL from schema + question. Falls back to knowledge base on 0 rows. Safety layers: SQL validation, sensitive column blocking, timeouts, row limits. Config via `external_databases.json` + env vars; silently disabled when missing.
 - **kb: prefix**: Forces knowledge base search, bypassing external DB and DevOps routing.

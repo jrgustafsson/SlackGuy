@@ -7,7 +7,12 @@ import uuid
 from slack_bolt import App
 
 from src.knowledge.actions import extract_action_points
-from src.knowledge.reminders import create_reminder, parse_reminder
+from src.knowledge.reminders import (
+    cancel_reminder,
+    create_reminder,
+    list_user_reminders,
+    parse_reminder,
+)
 from src.knowledge.crud import (
     count_learnings,
     list_learnings_sync,
@@ -486,23 +491,49 @@ def _handle_coding_cancel(channel_id: str, thread_ts: str, say):
 
 
 def _handle_remind(event, text, user_id, channel_id, say, client, thread_ts):
-    """Set a reminder for the user."""
-    # Strip "remind me" prefix before parsing
-    body = re.sub(r"^remind\s+me\s*", "", text, flags=re.IGNORECASE).strip()
+    """Set, list, or cancel reminders."""
+    # Sub-commands: list / cancel
+    list_match = re.match(r"^(?:list|show|my)\s+reminders?", text, re.IGNORECASE)
+    cancel_match = re.match(r"^cancel\s+reminder\s+(\S+)", text, re.IGNORECASE)
 
-    delay, reminder_text = parse_reminder(body)
+    if list_match:
+        _handle_list_reminders(user_id, say, thread_ts)
+        return
+    if cancel_match:
+        _handle_cancel_reminder(cancel_match.group(1), user_id, say, thread_ts)
+        return
 
-    if delay is None:
+    # Detect channel target: "remind here/channel/us/everyone"
+    target = "dm"
+    channel_match = re.match(
+        r"^remind\s+(?:here|channel|us|everyone)\s*", text, re.IGNORECASE
+    )
+    if channel_match:
+        target = "channel"
+        body = text[channel_match.end():].strip()
+    else:
+        # Strip "remind me" prefix before parsing
+        body = re.sub(r"^remind\s+me\s*", "", text, flags=re.IGNORECASE).strip()
+
+    parsed = parse_reminder(body)
+
+    if parsed.delay is None:
         say(
             text="I couldn't find a time in your reminder. Try:\n"
+                 "_Personal (DM):_\n"
                  "- `remind me in 30 minutes to check the deploy`\n"
-                 "- `remind me in 2 hours about the meeting`\n"
                  "- `remind me tomorrow to follow up with Acme`\n"
-                 "- `remind me next week about the quarterly review`",
+                 "- `remind me the 12th every month to send the invoice`\n"
+                 "- `remind me every Monday about the standup`\n"
+                 "_Channel (posted here):_\n"
+                 "- `remind here every Monday about the standup`\n"
+                 "- `remind channel the 1st every month about the report`\n"
+                 "- `remind everyone daily at 9 to check the dashboard`",
             thread_ts=thread_ts,
         )
         return
 
+    reminder_text = parsed.text
     if not reminder_text:
         reminder_text = "You asked to be reminded about this message."
 
@@ -514,19 +545,93 @@ def _handle_remind(event, text, user_id, channel_id, say, client, thread_ts):
         create_reminder(
             user_id=user_id,
             reminder_text=reminder_text,
-            delay=delay,
+            delay=parsed.delay,
             channel_id=channel_id,
             thread_ts=event.get("thread_ts"),
             source_url=source_url,
+            recurrence=parsed.recurrence,
+            target=target,
         )
     )
 
     remind_at = reminder.remind_at.strftime("%Y-%m-%d %H:%M UTC")
-    say(
-        text=f":alarm_clock: Got it! I'll remind you at *{remind_at}*.\n"
-             f"Reminder: _{reminder_text}_",
-        thread_ts=thread_ts,
-    )
+    target_label = "this channel" if target == "channel" else "you (DM)"
+    if parsed.recurrence:
+        say(
+            text=f":alarm_clock: Got it! Recurring reminder set — {parsed.recurrence_display}.\n"
+                 f"Target: *{target_label}* | First reminder: *{remind_at}*\n"
+                 f"Reminder: _{reminder_text}_\n"
+                 f"Cancel with: `cancel reminder {str(reminder.id)[:8]}`",
+            thread_ts=thread_ts,
+        )
+    else:
+        say(
+            text=f":alarm_clock: Got it! I'll remind {target_label} at *{remind_at}*.\n"
+                 f"Reminder: _{reminder_text}_",
+            thread_ts=thread_ts,
+        )
+
+
+def _handle_list_reminders(user_id, say, thread_ts):
+    """List active reminders for the user."""
+    reminders = _run_async(list_user_reminders(user_id))
+    if not reminders:
+        say(text="You have no active reminders.", thread_ts=thread_ts)
+        return
+
+    lines = ["*Your active reminders:*\n"]
+    for r in reminders:
+        short_id = str(r.id)[:8]
+        remind_at = r.remind_at.strftime("%Y-%m-%d %H:%M UTC")
+        target_icon = ":hash:" if getattr(r, "target", "dm") == "channel" else ":envelope:"
+        line = f"• `{short_id}` {target_icon} _{r.reminder_text}_"
+        if r.recurrence:
+            from src.knowledge.reminders import _recurrence_display
+            line += f" :repeat: {_recurrence_display(r.recurrence)}"
+        else:
+            line += f" — {remind_at}"
+        lines.append(line)
+
+    lines.append(f"\nCancel with: `cancel reminder <id>`")
+    say(text="\n".join(lines), thread_ts=thread_ts)
+
+
+def _handle_cancel_reminder(id_prefix, user_id, say, thread_ts):
+    """Cancel a reminder by short ID."""
+    from src.knowledge.reminders import cancel_reminder as _cancel
+    from src.db.database import async_session as _async_session
+    from src.db.models import Reminder as _Reminder
+    from sqlalchemy import select as _select
+
+    # Resolve short ID to full UUID
+    async def _resolve_and_cancel():
+        async with _async_session() as session:
+            result = await session.execute(
+                _select(_Reminder).where(
+                    _Reminder.user_id == user_id,
+                    _Reminder.is_delivered.is_(False),
+                )
+            )
+            reminders = list(result.scalars().all())
+
+        for r in reminders:
+            if str(r.id).startswith(id_prefix):
+                success = await _cancel(r.id, user_id)
+                return r if success else None
+        return None
+
+    result = _run_async(_resolve_and_cancel())
+    if result:
+        say(
+            text=f":white_check_mark: Cancelled reminder: _{result.reminder_text}_",
+            thread_ts=thread_ts,
+        )
+    else:
+        say(
+            text=f"Couldn't find an active reminder starting with `{id_prefix}`. "
+                 f"Use `list reminders` to see your reminders.",
+            thread_ts=thread_ts,
+        )
 
 
 _LEARNING_FOLLOWUP_MIN_LENGTH = 150  # Only ask follow-ups for substantial learnings

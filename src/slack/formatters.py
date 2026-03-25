@@ -205,11 +205,19 @@ def help_blocks(name: str = "KnowledgeBot") -> list[dict]:
                 "type": "mrkdwn",
                 "text": (
                     "*:alarm_clock: Reminders*\n"
+                    "_One-time:_\n"
                     f"• `{mention} remind me in 30 minutes to check the deploy`\n"
-                    f"• `{mention} remind me in 2 hours about the Acme meeting`\n"
                     f"• `{mention} remind me tomorrow to follow up with Northwind`\n"
-                    f"• `{mention} remind me next week about the quarterly review`\n"
-                    "I'll DM you when the time comes, with a link to the original message.\n"
+                    "_Recurring:_\n"
+                    f"• `{mention} remind me the 12th every month to send invoices`\n"
+                    f"• `{mention} remind me every Monday about the standup`\n"
+                    f"• `{mention} remind me daily at 9 to check the dashboard`\n"
+                    "_Channel reminders (posted in channel):_\n"
+                    f"• `{mention} remind here every Monday about the standup`\n"
+                    f"• `{mention} remind channel the 1st every month about the report`\n"
+                    "_Manage:_\n"
+                    f"• `{mention} list reminders` — see your active reminders\n"
+                    f"• `{mention} cancel reminder <id>` — cancel a reminder\n"
                 ),
             },
         },

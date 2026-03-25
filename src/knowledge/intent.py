@@ -89,11 +89,22 @@ COMMAND_DEFINITIONS: dict[str, dict] = {
         "examples": ["export"],
     },
     "REMIND": {
-        "patterns": [r"^remind\s+me\b"],
-        "description": "Set a timed reminder",
+        "patterns": [
+            r"^remind\s+(?:me|here|channel|us|everyone)\b",
+            r"^(?:list|show|my)\s+reminders?\b",
+            r"^cancel\s+reminder\b",
+        ],
+        "description": "Set, list, or cancel reminders (one-time or recurring, DM or channel)",
         "examples": [
             "remind me in 2 hours about the meeting",
             "remind me tomorrow to follow up",
+            "remind me the 12th every month to send invoices",
+            "remind me every Monday about the standup",
+            "remind here every Monday about the standup",
+            "remind channel the 1st every month about the report",
+            "remind everyone daily at 9 to check the dashboard",
+            "list reminders",
+            "cancel reminder abc123",
         ],
     },
     "ACTION_POINTS": {
@@ -326,7 +337,9 @@ _COMMAND_KEYWORD_RE = re.compile(
     r"|action\s*(?:points?|items?)|actions\b|extract\s+actions?"
     r"|catch\s*(me\s+)?up"
     r"|listen(\s+here|\s+(to\s+)?(this\s+)?channel)?|start\s+listening|stop\s+listening"
-    r"|remind\s+me"
+    r"|remind\s+(?:me|here|channel|us|everyone)"
+    r"|(?:list|show|my)\s+reminders?"
+    r"|cancel\s+reminder"
     r"|learn\s+(from\s+)?(this\s+)?thread"
     r"|(learn|save|ingest|read)\s+(from\s+)?https?://"
     r"|export"
