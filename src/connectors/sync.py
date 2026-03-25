@@ -11,7 +11,7 @@ from src.connectors.parser import parse_document
 from src.connectors.sharepoint import SharePointConnector
 from src.db.database import async_session
 from src.db.models import ConnectorDocument, Learning
-from src.graph.client import add_episode
+from src.graph.client import add_episode, remove_episodes
 from src.knowledge.ingestion import _split_into_chunks, _scope_to_group_id, summarize_for_extraction
 
 logger = logging.getLogger(__name__)
@@ -119,6 +119,44 @@ async def _upsert_connector_doc(
             )
             session.add(cd)
 
+        await session.commit()
+
+
+async def _cleanup_old_learning(learning_id: uuid.UUID, doc_title: str) -> None:
+    """Soft-delete a Learning and remove its episodes from the Graphiti graph.
+
+    Called when a document has been updated and we need to replace the old data.
+    Episode removal failures are logged but never block re-ingestion.
+    """
+    from sqlalchemy import select
+
+    async with async_session() as session:
+        result = await session.execute(
+            select(Learning).where(Learning.id == learning_id)
+        )
+        old_learning = result.scalar_one_or_none()
+        if not old_learning:
+            return
+
+        # Remove old episodes from Neo4j graph
+        old_ep_ids = [
+            ep.strip() for ep in (old_learning.graphiti_ep_id or "").split(",")
+            if ep.strip()
+        ]
+        if old_ep_ids:
+            try:
+                removed = await remove_episodes(old_ep_ids)
+                logger.info(
+                    "Cleaned up %d/%d old episodes for '%s'",
+                    removed, len(old_ep_ids), doc_title,
+                )
+            except Exception:
+                logger.warning(
+                    "Episode cleanup failed for '%s' — old facts may persist",
+                    doc_title, exc_info=True,
+                )
+
+        old_learning.is_deleted = True
         await session.commit()
 
 
@@ -243,18 +281,9 @@ async def sync_connector(config: ConnectorConfig) -> int:
                 else:
                     await asyncio.sleep(_INTER_DOCUMENT_DELAY)
 
-            # If document was updated, soft-delete the old learning
+            # If document was updated, clean up old episodes and soft-delete the learning
             if existing and existing.learning_id:
-                async with async_session() as session:
-                    from sqlalchemy import select
-
-                    result = await session.execute(
-                        select(Learning).where(Learning.id == existing.learning_id)
-                    )
-                    old_learning = result.scalar_one_or_none()
-                    if old_learning:
-                        old_learning.is_deleted = True
-                        await session.commit()
+                await _cleanup_old_learning(existing.learning_id, doc.title)
 
             # Download and parse
             logger.info(
@@ -490,16 +519,9 @@ async def sync_publish_drive() -> int:
             except Exception:
                 logger.debug("Published doc check failed, proceeding with ingestion")
 
-            # Soft-delete old learning if re-syncing
+            # Clean up old episodes and soft-delete old learning if re-syncing
             if existing and existing.learning_id:
-                async with async_session() as session:
-                    result = await session.execute(
-                        sa_select(Learning).where(Learning.id == existing.learning_id)
-                    )
-                    old = result.scalar_one_or_none()
-                    if old:
-                        old.is_deleted = True
-                        await session.commit()
+                await _cleanup_old_learning(existing.learning_id, doc.title)
 
             # Ingest
             learning = await _ingest_document(text, doc, config)

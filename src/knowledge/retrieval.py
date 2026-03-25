@@ -327,6 +327,9 @@ def _deduplicate(results: list[dict]) -> list[dict]:
 
 
 def _format_context(results: list[dict], max_chars: int = MAX_CONTEXT_CHARS) -> str:
+    # Sort newest first — LLMs weigh earlier context more heavily,
+    # so putting the latest facts first reduces stale-data answers.
+    results = sorted(results, key=lambda r: r.get("created_at", ""), reverse=True)
     lines = []
     total = 0
     for i, r in enumerate(results, 1):

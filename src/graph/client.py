@@ -272,6 +272,39 @@ async def add_episode(
                     raise
 
 
+_REMOVE_EPISODE_DELAY = 2.0  # seconds between episode removals (no LLM calls)
+
+
+async def remove_episodes(episode_ids: list[str]) -> int:
+    """Remove episodes from the Graphiti graph.
+
+    Uses graphiti-core's ``remove_episode()`` which safely handles shared entities:
+    - Deletes the episode node
+    - Deletes edges where this episode was the creating episode
+    - Deletes entity nodes only referenced by this single episode
+
+    Returns count of successfully removed episodes.
+    """
+    if not episode_ids:
+        return 0
+
+    g = get_graphiti()
+    removed = 0
+
+    async with _episode_semaphore:
+        for i, ep_id in enumerate(episode_ids):
+            if i > 0:
+                await asyncio.sleep(_REMOVE_EPISODE_DELAY)
+            try:
+                await g.remove_episode(ep_id)
+                removed += 1
+            except Exception:
+                logger.warning("Failed to remove episode %s (may already be gone)", ep_id)
+
+    logger.info("Removed %d/%d episodes from graph", removed, len(episode_ids))
+    return removed
+
+
 async def search(
     query: str,
     num_results: int = 10,
