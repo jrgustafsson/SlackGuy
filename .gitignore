@@ -19,3 +19,4 @@ data/
 logs/
 external_databases.*.json
 !external_databases.example.json
+local/
