@@ -13,8 +13,10 @@ branch_labels = None
 depends_on = None
 
 
+from sqlalchemy import inspect
+
+
 def _column_exists(conn, table, column):
-    from sqlalchemy import inspect
     inspector = inspect(conn)
     columns = [c["name"] for c in inspector.get_columns(table)]
     return column in columns
@@ -46,22 +48,21 @@ def upgrade():
                 kwargs["server_default"] = server_default
             op.add_column("coding_runs", sa.Column(name, col_type, **kwargs))
 
-    # Add indexes (ignore if they already exist)
-    try:
+    # Add indexes (skip if they already exist)
+    inspector = inspect(conn)
+    existing_indexes = {idx["name"] for idx in inspector.get_indexes("coding_runs")}
+
+    if "idx_coding_runs_thread" not in existing_indexes:
         op.create_index(
             "idx_coding_runs_thread", "coding_runs",
             ["slack_channel_id", "slack_thread_ts"],
         )
-    except Exception:
-        pass
 
-    try:
+    if "idx_coding_runs_state" not in existing_indexes:
         op.create_index(
             "idx_coding_runs_state", "coding_runs",
             ["conversation_state"],
         )
-    except Exception:
-        pass
 
 
 def downgrade():
