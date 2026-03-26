@@ -26,6 +26,7 @@ class TaskConfig:
     url: str | None = None  # for web tasks
     db_name: str | None = None  # for db tasks (None = auto-route)
     always_report: bool = False
+    anomaly: bool = False
     is_paused: bool = False
     created_by: str = ""
     created_at: str = ""

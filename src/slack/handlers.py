@@ -253,7 +253,9 @@ def register_handlers(app: App):
     def handle_reaction(event, client):
         reaction = event.get("reaction", "")
         item = event.get("item", {})
-        if reaction in ("+1", "thumbsup"):
+        if reaction == "white_check_mark":
+            _handle_thread_save_reaction(event, item, client)
+        elif reaction in ("+1", "thumbsup"):
             _log_feedback(item, 1)
         elif reaction in ("-1", "thumbsdown"):
             _log_feedback(item, -1)
@@ -1779,6 +1781,96 @@ def _handle_passive_listen(event: dict, client=None):
                 )
         except Exception:
             logger.debug("Passive follow-up question generation failed", exc_info=True)
+
+
+def _handle_thread_save_reaction(event: dict, item: dict, client):
+    """Auto-save a thread when someone reacts with :white_check_mark: to a watcher suggestion."""
+    from src.knowledge.thread_watcher import SUGGESTION_MARKER
+
+    channel_id = item.get("channel", "")
+    msg_ts = item.get("ts", "")
+    user_id = event.get("user", "")
+
+    if not channel_id or not msg_ts:
+        return
+
+    # Fetch the message that was reacted to
+    try:
+        result = client.conversations_history(
+            channel=channel_id, latest=msg_ts, inclusive=True, limit=1,
+        )
+        messages = result.get("messages", [])
+        if not messages:
+            return
+        msg = messages[0]
+    except Exception:
+        return
+
+    # Only act on bot's own suggestion messages
+    if SUGGESTION_MARKER not in msg.get("text", ""):
+        return
+
+    thread_ts = msg.get("thread_ts")
+    if not thread_ts:
+        return
+
+    logger.info("Thread watcher: :white_check_mark: reaction on suggestion in %s/%s", channel_id, thread_ts)
+
+    # Fetch and ingest the thread (reuse learn-thread logic)
+    try:
+        all_messages = []
+        cursor = None
+        while True:
+            kwargs = {"channel": channel_id, "ts": thread_ts, "limit": 200}
+            if cursor:
+                kwargs["cursor"] = cursor
+            result = client.conversations_replies(**kwargs)
+            all_messages.extend(result.get("messages", []))
+            cursor = result.get("response_metadata", {}).get("next_cursor")
+            if not cursor:
+                break
+
+        # Collect human messages (skip bot messages)
+        lines = []
+        for m in all_messages:
+            if m.get("bot_id") or m.get("subtype"):
+                continue
+            text = m.get("text", "").strip()
+            if text:
+                msg_user = m.get("user", "unknown")
+                lines.append(f"<@{msg_user}>: {text}")
+
+        if not lines:
+            return
+
+        # Get permalink for source_url
+        source_url = _get_permalink(client, channel_id, thread_ts)
+
+        # Ingest
+        from src.knowledge.ingestion import ingest_messages
+        learning = _run_async(
+            ingest_messages(
+                messages=lines,
+                author_id=user_id,
+                channel_id=channel_id,
+                source_msg_ts=thread_ts,
+                source_url=source_url,
+                scope="global",
+            )
+        )
+
+        # Confirm in thread
+        client.chat_postMessage(
+            channel=channel_id,
+            thread_ts=thread_ts,
+            text=f":white_check_mark: Saved! This thread ({len(lines)} messages) is now in the knowledge base.",
+        )
+        logger.info(
+            "Thread watcher: saved thread %s/%s as learning %s (%d messages)",
+            channel_id, thread_ts, learning.id, len(lines),
+        )
+    except Exception:
+        logger.exception("Thread watcher: failed to save thread %s/%s", channel_id, thread_ts)
 
 
 def _log_feedback(item: dict, value: int):

@@ -158,9 +158,9 @@ def handle_task(text: str, user_id: str, channel_id: str, say, thread_ts=None):
     say(
         text=(
             "Usage:\n"
-            "• `task add db [db_name] <schedule>: <instruction> [-> #channel]`\n"
-            "• `task add web <url> <schedule>: <instruction> [-> #channel]`\n"
-            "• `task add kb <schedule>: <instruction> [-> #channel]`\n"
+            "• `task add db [db_name] <schedule>: [--anomaly] <instruction> [-> #channel]`\n"
+            "• `task add web <url> <schedule>: [--anomaly] <instruction> [-> #channel]`\n"
+            "• `task add kb <schedule>: [--anomaly] <instruction> [-> #channel]`\n"
             "• `task list`\n"
             "• `task check <name>` — run immediately\n"
             "• `task pause/resume <name>`\n"
@@ -218,6 +218,11 @@ def _handle_add(
         )
         return
 
+    # Check for --anomaly flag
+    anomaly = "--anomaly" in instruction
+    if anomaly:
+        instruction = instruction.replace("--anomaly", "").strip()
+
     config = TaskConfig(
         name=name,
         task_type=task_type,
@@ -228,13 +233,15 @@ def _handle_add(
         target_channel=target_channel,
         url=url,
         db_name=db_name,
+        anomaly=anomaly,
         created_by=user_id,
         created_at=datetime.now(timezone.utc).isoformat(),
     )
     _save_and_schedule(config)
 
+    anomaly_badge = " [anomaly]" if anomaly else ""
     lines = [
-        f":clock1: Task added: `{name}`",
+        f":clock1: Task added: `{name}`{anomaly_badge}",
         f"Type: {task_type} | Schedule: {parsed.description}",
         f"Instruction: _{instruction}_",
     ]

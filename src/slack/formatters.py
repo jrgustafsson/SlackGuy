@@ -661,8 +661,9 @@ def task_list_blocks(tasks) -> list[dict]:
 
     for t in tasks:
         status = ":pause_button: Paused" if t.is_paused else ":large_green_circle: Active"
+        anomaly_badge = " :chart_with_upwards_trend: anomaly" if getattr(t, "anomaly", False) else ""
         text = (
-            f"*{t.name}* — {t.task_type} {status}\n"
+            f"*{t.name}* — {t.task_type} {status}{anomaly_badge}\n"
             f"Schedule: {t.schedule_raw}\n"
             f"Instruction: _{t.instruction}_"
         )

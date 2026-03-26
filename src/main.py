@@ -247,6 +247,31 @@ def main():
     # Schedule stale interactive session cleanup (hourly)
     schedule_session_cleanup(scheduler)
 
+    # Schedule thread watcher (scan channels for valuable threads)
+    from datetime import datetime, timedelta, timezone
+
+    def _run_thread_watcher():
+        from src.async_loop import run_async
+        try:
+            from src.slack.app import get_slack_client
+            from src.knowledge.thread_watcher import run_thread_watcher, cleanup_old_markers
+            slack_client = get_slack_client()
+            count = run_async(run_thread_watcher(slack_client))
+            run_async(cleanup_old_markers())
+            if count:
+                logger.info("Thread watcher: %d suggestions posted", count)
+        except Exception:
+            logger.exception("Thread watcher failed")
+
+    scheduler.add_job(
+        _run_thread_watcher,
+        "interval",
+        hours=2,
+        id="thread_watcher",
+        next_run_time=datetime.now(timezone.utc) + timedelta(minutes=15),
+    )
+    logger.info("Thread watcher scheduled (every 2h, first run in 15 min)")
+
     # Schedule document publishing jobs (auto-refresh + drive sync)
     if settings.publish_drive_id:
         from datetime import datetime, timedelta, timezone

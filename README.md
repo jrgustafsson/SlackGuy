@@ -65,8 +65,12 @@ pytest
 - **External databases** — ask natural-language questions against live databases (auto-generated SQL with safety validation)
 - **Web monitoring** — monitor RSS feeds, Google News, and web pages for changes with LLM-scored relevance
 
+### Proactive Intelligence
+- **Smart thread watcher** — automatically detects valuable threads (decisions, troubleshooting, conclusions) across all channels and suggests saving them with a single reaction
+- **Anomaly detection** — scheduled tasks with `--anomaly` flag compare live data against historical baselines and alert only on significant deviations
+
 ### Automation
-- **Scheduled tasks** — recurring checks against databases, URLs, or the knowledge base with conditional Slack alerts
+- **Scheduled tasks** — recurring checks against databases, URLs, or the knowledge base with conditional Slack alerts (add `--anomaly` for baseline-aware alerts)
 - **Coding tasks** — auto-implement Azure DevOps work items via Claude Code CLI (clone, branch, implement, PR)
 - **Document publishing** — generate and publish structured documents to SharePoint with two-way sync
 - **Weekly digests** — automatic progress briefings combining merged PRs, new learnings, and goal progress

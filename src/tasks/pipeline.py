@@ -12,7 +12,10 @@ from src.config import settings
 from src.db.database import async_session
 from src.db.models import TaskRun
 from src.llm.client import achat
-from src.llm.prompts import TASK_ANALYSIS_SYSTEM, TASK_ANALYSIS_PROMPT
+from src.llm.prompts import (
+    TASK_ANALYSIS_SYSTEM, TASK_ANALYSIS_PROMPT,
+    TASK_ANOMALY_SYSTEM, TASK_ANOMALY_PROMPT,
+)
 from src.tasks.config import TaskConfig
 
 logger = logging.getLogger(__name__)
@@ -61,9 +64,17 @@ async def run_task(config: TaskConfig, slack_client=None) -> TaskRunResult:
     logger.info("Task '%s': gathered %d chars of data", config.name, len(data))
     logger.debug("Task '%s': gathered data preview: %.500s", config.name, data)
 
-    # Step 2: LLM analysis
+    # Step 2: LLM analysis (with optional anomaly history)
+    history = None
+    if config.anomaly:
+        history = await _get_recent_summaries(config.name)
+        if history:
+            logger.info("Task '%s': anomaly mode — loaded %d chars of history", config.name, len(history))
+        else:
+            logger.info("Task '%s': anomaly mode — no history yet, running standard analysis", config.name)
+
     try:
-        analysis, tokens = await _analyze(config.instruction, data)
+        analysis, tokens = await _analyze(config.instruction, data, history=history)
     except Exception as e:
         logger.warning("Task '%s': LLM analysis failed: %s", config.name, e, exc_info=True)
         result = TaskRunResult(status="error", error_message=str(e)[:500])
@@ -283,10 +294,40 @@ def _extract_json(raw: str) -> dict | None:
         return None
 
 
-async def _analyze(instruction: str, data: str) -> tuple[dict, int]:
+async def _get_recent_summaries(task_name: str, limit: int = 10) -> str | None:
+    """Fetch recent successful task run summaries for anomaly baseline comparison."""
+    async with async_session() as session:
+        stmt = (
+            select(TaskRun)
+            .where(TaskRun.task_name == task_name, TaskRun.status == "success")
+            .order_by(TaskRun.ran_at.desc())
+            .limit(limit)
+        )
+        result = await session.execute(stmt)
+        runs = result.scalars().all()
+
+    if not runs:
+        return None
+
+    lines = []
+    for r in runs:
+        ts = r.ran_at.strftime("%Y-%m-%d %H:%M") if r.ran_at else "?"
+        lines.append(f"{ts}: {r.summary or 'no summary'}")
+    return "\n".join(lines)
+
+
+async def _analyze(instruction: str, data: str, history: str | None = None) -> tuple[dict, int]:
     """Use LLM to analyze gathered data against instruction."""
     data_truncated = data[:6000]
-    prompt = TASK_ANALYSIS_PROMPT.format(instruction=instruction, data=data_truncated)
+
+    if history:
+        prompt = TASK_ANOMALY_PROMPT.format(
+            instruction=instruction, data=data_truncated, history=history[:3000],
+        )
+        system = TASK_ANOMALY_SYSTEM
+    else:
+        prompt = TASK_ANALYSIS_PROMPT.format(instruction=instruction, data=data_truncated)
+        system = TASK_ANALYSIS_SYSTEM
 
     logger.info(
         "Task analysis: model=%s, instruction=%.200s, data_len=%d (truncated=%s)",
@@ -300,7 +341,7 @@ async def _analyze(instruction: str, data: str) -> tuple[dict, int]:
     try:
         raw = await achat(
             prompt=prompt,
-            system=TASK_ANALYSIS_SYSTEM,
+            system=system,
             model=settings.scoring_model,
             max_tokens=1024,
             temperature=0.1,

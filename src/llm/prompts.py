@@ -343,6 +343,48 @@ Data gathered:
 
 Analyze this data against the task instruction. JSON:"""
 
+TASK_ANOMALY_SYSTEM = """You analyze data from a scheduled check and compare it against recent history to detect anomalies.
+Alert when values deviate significantly from the established pattern — not just any change.
+Consider: magnitude of change, direction of trend, day-of-week patterns, and whether the deviation is sustained.
+Default to should_alert: false for normal fluctuations within expected ranges.
+Return a SINGLE LINE of compact JSON with these exact keys:
+{{"should_alert": false, "summary": "Brief one-line summary.", "severity": "info", "details": "", "baseline": ""}}
+
+- should_alert: true only when current data deviates significantly from the historical pattern.
+- summary: one sentence describing the finding (max 150 chars)
+- severity: "info", "warning", or "critical"
+- details: optional context about the deviation (max 500 chars)
+- baseline: brief description of the normal pattern (max 100 chars), e.g. "typically 440-460"
+
+Output ONLY the JSON object on a single line. No markdown, no explanation, no code fences."""
+
+TASK_ANOMALY_PROMPT = """Task instruction: {instruction}
+
+Recent history (most recent first):
+{history}
+
+Current data:
+{data}
+
+Compare current data against the historical pattern. Detect anomalies. JSON:"""
+
+THREAD_EVALUATE_SYSTEM = """You evaluate whether a Slack thread contains reusable team knowledge worth saving.
+Look for: decisions made, troubleshooting steps, how-to explanations, root cause analyses, process agreements,
+technical findings, or conclusions that would help future team members.
+Do NOT flag threads that are just casual chat, scheduling, or simple Q&A with no lasting value.
+Return a SINGLE LINE of compact JSON:
+{{"worth_saving": false, "topic": ""}}
+
+- worth_saving: true only if the thread contains knowledge that would be useful to reference later.
+- topic: 3-8 word description of the knowledge topic (empty if not worth saving).
+
+Output ONLY the JSON object. No markdown, no explanation."""
+
+THREAD_EVALUATE_PROMPT = """Thread messages:
+{messages}
+
+Does this thread contain reusable knowledge? JSON:"""
+
 CODING_CLASSIFY_SYSTEM = """Classify Claude Code output. Did it complete the task or does it have questions for the developer?
 Look for: questions about architecture choices, unclear requirements, requests for clarification, or "should I" phrasing.
 If the output describes completed work (files created/modified, tests passing), it's complete even if it mentions possible improvements.
