@@ -20,6 +20,19 @@ def run_async(coro):
     return future.result()
 
 
+def sync_bridge(async_fn):
+    """Create a synchronous wrapper for an async function.
+
+    Usage:
+        answer_question_sync = sync_bridge(answer_question)
+    """
+    def wrapper(*args, **kwargs):
+        return run_async(async_fn(*args, **kwargs))
+    wrapper.__name__ = f"{async_fn.__name__}_sync"
+    wrapper.__doc__ = f"Sync wrapper for {async_fn.__name__}."
+    return wrapper
+
+
 def shutdown_loop():
     global _loop, _thread
     if _loop is not None and _loop.is_running():

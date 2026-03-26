@@ -316,43 +316,7 @@ async def _find_existing_learning(url: str):
         return result.scalar_one_or_none()
 
 
-def _extract_json(raw: str) -> dict | None:
-    """Try to extract a JSON object from raw LLM output, repairing if needed."""
-    raw = raw.strip()
-    # Strip markdown fences
-    if raw.startswith("```"):
-        raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-
-    # Try direct parse first
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        pass
-
-    # Find the first { and try to extract JSON from there
-    start = raw.find("{")
-    if start < 0:
-        return None
-    fragment = raw[start:]
-
-    # Try direct parse of the fragment
-    try:
-        return json.loads(fragment)
-    except json.JSONDecodeError:
-        pass
-
-    # Repair truncated JSON: close any open strings and braces
-    repaired = fragment.rstrip()
-    # Close an open string value
-    if repaired.count('"') % 2 == 1:
-        repaired += '"'
-    # Close the object
-    if not repaired.endswith("}"):
-        repaired += "}"
-    try:
-        return json.loads(repaired)
-    except json.JSONDecodeError:
-        return None
+from src.utils.parsing import extract_json as _extract_json
 
 
 async def _get_monitor_context() -> str:

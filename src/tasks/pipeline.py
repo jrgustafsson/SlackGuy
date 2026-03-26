@@ -1,6 +1,5 @@
 """Execute scheduled tasks: gather data -> LLM analyze -> conditional post -> record."""
 
-import json
 import logging
 import uuid
 from dataclasses import dataclass
@@ -266,32 +265,7 @@ async def _gather_kb(config: TaskConfig) -> str | None:
     return "\n".join(lines)
 
 
-def _extract_json(raw: str) -> dict | None:
-    """Try to extract JSON from LLM output."""
-    raw = raw.strip()
-    if raw.startswith("```"):
-        raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        pass
-    start = raw.find("{")
-    if start < 0:
-        return None
-    fragment = raw[start:]
-    try:
-        return json.loads(fragment)
-    except json.JSONDecodeError:
-        pass
-    repaired = fragment.rstrip()
-    if repaired.count('"') % 2 == 1:
-        repaired += '"'
-    if not repaired.endswith("}"):
-        repaired += "}"
-    try:
-        return json.loads(repaired)
-    except json.JSONDecodeError:
-        return None
+from src.utils.parsing import extract_json as _extract_json
 
 
 async def _get_recent_summaries(task_name: str, limit: int = 10) -> str | None:

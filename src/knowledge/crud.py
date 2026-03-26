@@ -138,16 +138,8 @@ async def count_learnings(
 
 
 # Sync wrappers for use from Slack handlers (which run in threads)
-def list_learnings_sync(**kwargs) -> list[Learning]:
-    from src.async_loop import run_async
-    return run_async(list_learnings(**kwargs))
+from src.async_loop import sync_bridge
 
-
-def update_learning_sync(**kwargs) -> Learning | None:
-    from src.async_loop import run_async
-    return run_async(update_learning(**kwargs))
-
-
-def soft_delete_learning_sync(learning_id: uuid.UUID, author_id: str) -> bool:
-    from src.async_loop import run_async
-    return run_async(soft_delete_learning(learning_id, author_id))
+list_learnings_sync = sync_bridge(list_learnings)
+update_learning_sync = sync_bridge(update_learning)
+soft_delete_learning_sync = sync_bridge(soft_delete_learning)

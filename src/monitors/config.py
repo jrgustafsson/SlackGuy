@@ -1,14 +1,9 @@
 """Monitor configuration — stored in BotConfig table with 'monitor_feed:' prefix."""
 
-import json
-import logging
 import re
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 
-from src.db.database import async_session
-from src.db.models import BotConfig
-
-logger = logging.getLogger(__name__)
+from src.db.config_crud import BotConfigStore
 
 CONFIG_KEY_PREFIX = "monitor_feed:"
 
@@ -29,13 +24,11 @@ class MonitorConfig:
 
 
 def _slugify(text: str) -> str:
-    """Generate a URL-safe slug from text."""
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return slug[:60] if slug else "monitor"
 
 
 def generate_monitor_name(monitor_type: str, url_or_query: str) -> str:
-    """Auto-generate a monitor name from type and URL/query."""
     if monitor_type == "search":
         return _slugify(f"search-{url_or_query}")
     from urllib.parse import urlparse
@@ -47,59 +40,10 @@ def generate_monitor_name(monitor_type: str, url_or_query: str) -> str:
     return _slugify(domain or url_or_query)
 
 
-def _serialize(config: MonitorConfig) -> str:
-    return json.dumps(asdict(config))
+_store = BotConfigStore(CONFIG_KEY_PREFIX, MonitorConfig)
 
-
-def _deserialize(key: str, value: str) -> MonitorConfig:
-    data = json.loads(value)
-    return MonitorConfig(**data)
-
-
-async def save_monitor(config: MonitorConfig) -> None:
-    key = f"{CONFIG_KEY_PREFIX}{config.name}"
-    async with async_session() as session:
-        existing = await session.get(BotConfig, key)
-        if existing:
-            existing.value = _serialize(config)
-        else:
-            session.add(BotConfig(key=key, value=_serialize(config)))
-        await session.commit()
-    logger.info("Monitor saved: %s", config.name)
-
-
-async def delete_monitor(name: str) -> bool:
-    key = f"{CONFIG_KEY_PREFIX}{name}"
-    async with async_session() as session:
-        existing = await session.get(BotConfig, key)
-        if not existing:
-            return False
-        await session.delete(existing)
-        await session.commit()
-    logger.info("Monitor deleted: %s", name)
-    return True
-
-
-async def load_monitor(name: str) -> MonitorConfig | None:
-    key = f"{CONFIG_KEY_PREFIX}{name}"
-    async with async_session() as session:
-        row = await session.get(BotConfig, key)
-        if not row or not row.value:
-            return None
-        return _deserialize(key, row.value)
-
-
-async def load_all_monitors() -> list[MonitorConfig]:
-    from sqlalchemy import select
-
-    async with async_session() as session:
-        stmt = select(BotConfig).where(BotConfig.key.like(f"{CONFIG_KEY_PREFIX}%"))
-        result = await session.execute(stmt)
-        rows = result.scalars().all()
-        configs = []
-        for row in rows:
-            try:
-                configs.append(_deserialize(row.key, row.value))
-            except Exception:
-                logger.warning("Failed to deserialize monitor config: %s", row.key)
-        return configs
+# Delegate CRUD to shared store
+save_monitor = _store.save
+load_monitor = _store.load
+delete_monitor = _store.delete
+load_all_monitors = _store.load_all

@@ -249,33 +249,11 @@ async def answer_db_question(
     return answer
 
 
-def answer_question_sync(
-    question: str,
-    user_id: str | None = None,
-    channel_id: str | None = None,
-    with_sources: bool = False,
-) -> str:
-    from src.async_loop import run_async
-    return run_async(answer_question(question, user_id, channel_id, with_sources))
+from src.async_loop import sync_bridge
 
-
-def discover_relationships_sync(
-    entity_a: str,
-    entity_b: str,
-    user_id: str | None = None,
-    channel_id: str | None = None,
-) -> str:
-    from src.async_loop import run_async
-    return run_async(discover_relationships(entity_a, entity_b, user_id, channel_id))
-
-
-def catchup_sync(
-    topic: str,
-    user_id: str | None = None,
-    channel_id: str | None = None,
-) -> str:
-    from src.async_loop import run_async
-    return run_async(catchup(topic, user_id, channel_id))
+answer_question_sync = sync_bridge(answer_question)
+discover_relationships_sync = sync_bridge(discover_relationships)
+catchup_sync = sync_bridge(catchup)
 
 
 async def _expand_with_neighborhood(results: list[dict]) -> list[dict]:

@@ -24,10 +24,7 @@ _CHUNK_THRESHOLD = 4000
 _MIN_TEXT_LENGTH = 50
 
 
-def _is_transient(e: Exception) -> bool:
-    """Check if an error is transient (rate limit, 503) and worth retrying."""
-    err = str(e).lower()
-    return "rate" in err or "429" in str(e) or "503" in str(e) or "unavailable" in err
+from src.utils.errors import is_transient_error as _is_transient
 
 
 def _matches_patterns(path: str, patterns: list[str]) -> bool:

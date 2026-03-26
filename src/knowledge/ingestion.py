@@ -308,15 +308,6 @@ async def ingest_messages(
     return learning
 
 
-def ingest_learning_sync(
-    text: str,
-    author_id: str,
-    author_name: str | None = None,
-    channel_id: str | None = None,
-    source_msg_ts: str | None = None,
-    scope: str = "global",
-) -> Learning:
-    from src.async_loop import run_async
-    return run_async(
-        ingest_learning(text, author_id, author_name, channel_id, source_msg_ts, scope)
-    )
+from src.async_loop import sync_bridge
+
+ingest_learning_sync = sync_bridge(ingest_learning)
