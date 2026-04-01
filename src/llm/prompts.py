@@ -398,6 +398,23 @@ Team knowledge context (use this to inform your implementation):
 {kb_context}
 """
 
+CODING_PR_REVIEW_PROMPT = """You are addressing PR review comments on an existing pull request.
+
+PR: {pr_title}
+Work Item #{wi_id}: {wi_title}
+
+Review comments to address:
+
+{comments_block}
+
+Instructions:
+- Read the existing code to understand the current state before making changes.
+- Address each review comment. Make the minimum changes needed.
+- Follow existing code patterns and conventions.
+- Do not modify unrelated code.
+- IMPORTANT: Only modify files within this repository working directory.
+  Do NOT access, read, or write any files outside this directory."""
+
 DOCUMENT_GENERATION_SYSTEM = """You are a technical writer creating a structured knowledge document.
 Organize the provided knowledge into a well-structured markdown document suitable for team reference.
 {bot_context}

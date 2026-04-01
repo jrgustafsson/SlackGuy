@@ -252,6 +252,34 @@ async def commit_and_push(
     return files_changed
 
 
+async def create_worktree_existing_branch(
+    repo_dir: str, branch_name: str,
+) -> str:
+    """Create a git worktree for an existing remote branch. Returns worktree path.
+
+    Unlike create_worktree() which creates a new branch from a base ref,
+    this checks out a branch that already exists on the remote (e.g. for
+    pushing follow-up commits to an existing PR branch).
+    """
+    wt_dir = _worktree_dir(repo_dir, branch_name)
+
+    if os.path.isdir(wt_dir):
+        logger.info("Worktree already exists, pulling latest: %s", wt_dir)
+        await _run_git(["pull", "--ff-only"], cwd=wt_dir)
+        return wt_dir
+
+    os.makedirs(os.path.dirname(wt_dir), exist_ok=True)
+    rc, _, stderr = await _run_git(
+        ["worktree", "add", "-B", branch_name, wt_dir, f"origin/{branch_name}"],
+        cwd=repo_dir,
+    )
+    if rc != 0:
+        raise RuntimeError(f"git worktree add (existing branch) failed: {stderr[:300]}")
+
+    logger.info("Created worktree (existing branch): %s (branch=%s)", wt_dir, branch_name)
+    return wt_dir
+
+
 async def cleanup_worktree(repo_dir: str, branch_name: str) -> None:
     """Remove a worktree and its local branch."""
     wt_dir = _worktree_dir(repo_dir, branch_name)

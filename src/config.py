@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     coding_interactive_default: bool = False
     coding_session_timeout_hours: int = 24
     coding_kb_context_enabled: bool = True
+    # PR review: auto-address review comments on bot-created PRs
+    coding_pr_review_enabled: bool = True
+    coding_pr_review_interval_minutes: int = 15
 
     @property
     def sync_database_url(self) -> str:

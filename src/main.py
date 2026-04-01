@@ -226,7 +226,7 @@ def main():
 
     # Load coding tasks from DB and schedule them
     from src.coding.config import load_all_coding_tasks
-    from src.coding.scheduler import schedule_coding_tasks, schedule_session_cleanup
+    from src.coding.scheduler import schedule_coding_tasks, schedule_pr_review, schedule_session_cleanup
 
     coding_configs = run_async(load_all_coding_tasks())
     if coding_configs:
@@ -246,6 +246,10 @@ def main():
 
     # Schedule stale interactive session cleanup (hourly)
     schedule_session_cleanup(scheduler)
+
+    # Schedule PR review comment checker (scans bot PRs for review feedback)
+    if coding_configs and devops_config:
+        schedule_pr_review(scheduler)
 
     # Schedule thread watcher (scan channels for valuable threads)
     from datetime import datetime, timedelta, timezone

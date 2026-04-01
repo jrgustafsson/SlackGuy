@@ -491,6 +491,48 @@ class DevOpsClient:
         resp.raise_for_status()
         return resp.json()
 
+    async def get_pr_threads(
+        self, project: str, repo_id: str, pr_id: int
+    ) -> list[dict]:
+        """Get all comment threads on a pull request."""
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/git/repositories/{repo_id}/pullrequests/{pr_id}/threads"
+        )
+        data = await self._get(url)
+        return data.get("value", [])
+
+    async def create_pr_comment(
+        self, project: str, repo_id: str, pr_id: int,
+        thread_id: int, content: str,
+    ) -> dict:
+        """Add a reply comment to an existing PR thread."""
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/git/repositories/{repo_id}/pullrequests/{pr_id}"
+            f"/threads/{thread_id}/comments"
+        )
+        return await self._post(url, {"content": content, "commentType": 1})
+
+    async def update_pr_thread_status(
+        self, project: str, repo_id: str, pr_id: int,
+        thread_id: int, status: str = "fixed",
+    ) -> dict:
+        """Update a PR thread status (e.g. 'fixed', 'closed', 'active')."""
+        client = self._get_client()
+        url = (
+            f"{DEVOPS_BASE}/{self.config.organization}/{project}"
+            f"/_apis/git/repositories/{repo_id}/pullrequests/{pr_id}"
+            f"/threads/{thread_id}"
+        )
+        resp = await client.patch(
+            url,
+            json={"status": status},
+            params={"api-version": API_VERSION},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
     async def create_pull_request(
         self,
         project: str,

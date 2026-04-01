@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from src.coding.config import CodingTaskConfig
+from src.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,24 @@ def remove_coding_task_from_scheduler(scheduler: BackgroundScheduler, name: str)
         logger.debug("Coding task job not found for removal: %s", name)
 
 
+def schedule_pr_review(scheduler: BackgroundScheduler) -> None:
+    """Register the periodic PR review comment check job."""
+    if not settings.coding_pr_review_enabled:
+        logger.info("PR review disabled (coding_pr_review_enabled=False)")
+        return
+
+    interval = settings.coding_pr_review_interval_minutes
+    scheduler.add_job(
+        _run_pr_review,
+        "interval",
+        minutes=interval,
+        id="coding_pr_review",
+        next_run_time=datetime.now(timezone.utc) + timedelta(minutes=5),
+        replace_existing=True,
+    )
+    logger.info("Scheduled PR review check (every %d min)", interval)
+
+
 def schedule_session_cleanup(scheduler: BackgroundScheduler) -> None:
     """Register hourly cleanup job for stale interactive coding sessions."""
     scheduler.add_job(
@@ -104,6 +123,25 @@ def _run_coding_task(config: CodingTaskConfig) -> None:
             )
     except Exception:
         logger.exception("Coding task failed for '%s'", config.name)
+
+
+def _run_pr_review() -> None:
+    """Sync wrapper for PR review cycle."""
+    from src.async_loop import run_async
+    from src.coding.pr_review import run_pr_review_cycle
+    from src.slack.app import get_slack_client
+
+    try:
+        slack_client = get_slack_client()
+        results = run_async(run_pr_review_cycle(slack_client))
+        for r in results:
+            if r.comments_addressed:
+                logger.info(
+                    "PR review: PR#%d in %s/%s — addressed %d comment(s), %d files changed",
+                    r.pr_id, r.project, r.repo, r.comments_addressed, r.files_changed,
+                )
+    except Exception:
+        logger.exception("PR review cycle failed")
 
 
 def _run_session_cleanup() -> None:
