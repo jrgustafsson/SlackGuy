@@ -21,6 +21,7 @@ class CodingResult:
     duration_seconds: int = 0
     cost_usd: float = 0.0
     session_id: str = ""
+    result_text: str = ""  # parsed "result" field from JSON output
 
 
 async def _execute_claude(
@@ -70,15 +71,18 @@ async def _execute_claude(
         proc.returncode, elapsed, len(stdout),
     )
 
-    # Parse JSON output to extract cost and session_id
+    # Parse JSON output to extract cost, session_id, and result text
     cost = 0.0
     session_id = ""
+    result_text = ""
     try:
         data = json.loads(stdout)
         cost = data.get("cost_usd", 0.0) or 0.0
         session_id = data.get("session_id", "") or ""
+        result_text = data.get("result", "") or ""
     except (json.JSONDecodeError, TypeError):
-        pass
+        # If not valid JSON, treat raw stdout as result text
+        result_text = stdout
 
     return CodingResult(
         success=proc.returncode == 0,
@@ -88,6 +92,7 @@ async def _execute_claude(
         duration_seconds=elapsed,
         cost_usd=cost,
         session_id=session_id,
+        result_text=result_text,
     )
 
 
@@ -95,8 +100,17 @@ async def run_claude_code(
     worktree_dir: str,
     prompt: str,
     timeout_minutes: int | None = None,
+    agent: str | None = None,
+    max_turns: int = 50,
 ) -> CodingResult:
-    """Run Claude Code CLI in the given directory and return the result."""
+    """Run Claude Code CLI in the given directory and return the result.
+
+    Args:
+        agent: Name of a Claude Code agent (file must exist in worktree's
+               .claude/agents/<name>.md). When set, Claude Code runs with
+               the agent's persona and tools.
+        max_turns: Maximum agentic turns (lower for review-only phases).
+    """
     if timeout_minutes is None:
         timeout_minutes = settings.coding_default_timeout_minutes
 
@@ -104,9 +118,12 @@ async def run_claude_code(
         "claude",
         "-p", prompt,
         "--output-format", "json",
-        "--max-turns", "50",
+        "--max-turns", str(max_turns),
         "--allowedTools", settings.coding_allowed_tools,
     ]
+
+    if agent:
+        cmd.extend(["--agent", agent])
 
     return await _execute_claude(cmd, worktree_dir, timeout_minutes)
 

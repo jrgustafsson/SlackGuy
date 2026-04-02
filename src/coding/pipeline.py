@@ -21,6 +21,21 @@ from src.coding.git_ops import (
     ensure_repo_cloned,
     get_default_branch,
 )
+from src.coding.agents import (
+    PlanResult,
+    ReviewResult,
+    SignOffResult,
+    build_execution_prompt,
+    build_planning_prompt,
+    build_pr_description_with_agents,
+    build_review_prompt,
+    build_signoff_prompt,
+    cleanup_agents_from_worktree,
+    copy_agents_to_worktree,
+    parse_plan_output,
+    parse_review_output,
+    parse_signoff_output,
+)
 from src.coding.runner import CodingResult, resume_claude_code, run_claude_code
 from src.config import settings
 from src.db.database import async_session
@@ -452,51 +467,117 @@ async def _run_coding_oneshot(
     devops_client,
     devops_config,
 ) -> PipelineResult:
-    """Core coding (fire-and-forget): clone, worktree, run Claude Code, commit, PR."""
-    org = devops_config.organization
+    """Multi-agent coding pipeline: plan -> execute -> review -> sign-off -> PR.
 
-    # Build git credentials from DevOps config (PAT or service principal bearer token)
+    Phase 1 — Project Leader creates an implementation plan and selects a specialist.
+    Phase 2 — Selected specialist implements the plan.
+    Phase 3 — QA reviews the changes and fixes minor issues.
+    Phase 4 — Project Leader signs off on the final result.
+    """
     creds = await _build_git_credentials(devops_config)
 
     # Step 1: Clone/fetch repo
-    logger.info("WI #%d [step 1/7]: cloning/fetching repo %s/%s (auth=%s)", wi_id, config.project, repo, creds.auth_method)
+    logger.info("WI #%d [step 1/10]: cloning/fetching repo %s/%s", wi_id, config.project, repo)
     repo_dir = await ensure_repo_cloned(config.project, repo, creds)
 
     # Step 2: Detect the remote default branch
-    logger.info("WI #%d [step 2/7]: detecting default branch", wi_id)
+    logger.info("WI #%d [step 2/10]: detecting default branch", wi_id)
     default_branch = await get_default_branch(repo_dir)
     logger.info("WI #%d: default branch = '%s'", wi_id, default_branch)
 
     # Step 3: Create worktree
-    logger.info("WI #%d [step 3/7]: creating worktree for branch '%s' from origin/%s", wi_id, branch, default_branch)
+    logger.info("WI #%d [step 3/10]: creating worktree for branch '%s' from origin/%s", wi_id, branch, default_branch)
     worktree_dir = await create_worktree(repo_dir, branch, f"origin/{default_branch}")
 
     try:
-        # Step 4: Run Claude Code
-        prompt = _build_prompt(wi_id, title, description)
-        logger.info("WI #%d [step 4/7]: running Claude Code (prompt=%d chars, cwd=%s)", wi_id, len(prompt), worktree_dir)
-        coding_result: CodingResult = await run_claude_code(worktree_dir, prompt)
+        # Copy agent definitions into the worktree so Claude Code can find them
+        copy_agents_to_worktree(worktree_dir)
 
-        logger.info(
-            "WI #%d: Claude Code finished — success=%s, exit=%d, duration=%ds, stdout=%d chars, stderr=%d chars",
-            wi_id, coding_result.success, coding_result.exit_code,
-            coding_result.duration_seconds, len(coding_result.stdout), len(coding_result.stderr),
+        # Pre-fetch KB context
+        kb_context = await _fetch_kb_context(title, description)
+
+        # ── Phase 1: Project Leader — Planning ──────────────────────────
+        logger.info("WI #%d [step 4/10]: Phase 1 — Project Leader planning", wi_id)
+        plan_prompt = build_planning_prompt(wi_id, title, description, kb_context=kb_context)
+        plan_result: CodingResult = await run_claude_code(
+            worktree_dir, plan_prompt,
+            agent="project-leader", max_turns=25,
         )
-        if not coding_result.success:
-            logger.warning("WI #%d: Claude Code failed. stdout: %s", wi_id, coding_result.stdout[:1000])
-            if coding_result.stderr:
-                logger.warning("WI #%d: Claude Code stderr: %s", wi_id, coding_result.stderr[:500])
+
+        if not plan_result.success:
+            logger.warning("WI #%d: Planning phase failed: %s", wi_id, plan_result.stderr[:500])
             return PipelineResult(
-                status="error",
-                work_item_id=wi_id,
-                work_item_title=title,
-                branch_name=branch,
-                claude_output=coding_result.stdout[:2000],
-                error_message=coding_result.stderr[:500] or f"Exit code {coding_result.exit_code}",
+                status="error", work_item_id=wi_id, work_item_title=title,
+                branch_name=branch, claude_output=plan_result.result_text[:2000],
+                error_message=f"Planning failed: {plan_result.stderr[:500] or f'Exit {plan_result.exit_code}'}",
             )
 
-        # Step 5: Commit and push
-        logger.info("WI #%d [step 5/7]: committing and pushing to branch '%s'", wi_id, branch)
+        plan = parse_plan_output(plan_result.result_text)
+        logger.info(
+            "WI #%d: Plan ready — specialist=%s, confidence=%s, steps=%d",
+            wi_id, plan.specialist, plan.confidence, len(plan.steps),
+        )
+
+        # ── Phase 2: Specialist — Execution ─────────────────────────────
+        logger.info("WI #%d [step 5/10]: Phase 2 — %s executing", wi_id, plan.specialist)
+        exec_prompt = build_execution_prompt(wi_id, title, description, plan)
+        exec_result: CodingResult = await run_claude_code(
+            worktree_dir, exec_prompt,
+            agent=plan.specialist, max_turns=50,
+        )
+
+        if not exec_result.success:
+            logger.warning("WI #%d: Execution phase failed: %s", wi_id, exec_result.stderr[:500])
+            return PipelineResult(
+                status="error", work_item_id=wi_id, work_item_title=title,
+                branch_name=branch, claude_output=exec_result.result_text[:2000],
+                error_message=f"Execution failed ({plan.specialist}): {exec_result.stderr[:500] or f'Exit {exec_result.exit_code}'}",
+            )
+
+        logger.info("WI #%d: Execution complete (duration=%ds)", wi_id, exec_result.duration_seconds)
+
+        # ── Phase 3: QA — Review ────────────────────────────────────────
+        logger.info("WI #%d [step 6/10]: Phase 3 — Quality Assurance review", wi_id)
+        review_prompt = build_review_prompt(wi_id, title, plan)
+        review_result: CodingResult = await run_claude_code(
+            worktree_dir, review_prompt,
+            agent="quality-assurance", max_turns=25,
+        )
+
+        review = ReviewResult()
+        if review_result.success:
+            review = parse_review_output(review_result.result_text)
+            logger.info(
+                "WI #%d: QA review — approved=%s, score=%d/10, fixes=%d",
+                wi_id, review.approved, review.quality_score, len(review.fixes_applied),
+            )
+        else:
+            logger.warning("WI #%d: QA review phase failed (continuing): %s", wi_id, review_result.stderr[:300])
+            review = ReviewResult(approved=True, summary="QA phase failed, proceeding with sign-off")
+
+        # ── Phase 4: Project Leader — Sign-off ──────────────────────────
+        logger.info("WI #%d [step 7/10]: Phase 4 — Project Leader sign-off", wi_id)
+        signoff_prompt = build_signoff_prompt(wi_id, title, plan, review)
+        signoff_result: CodingResult = await run_claude_code(
+            worktree_dir, signoff_prompt,
+            agent="project-leader", max_turns=20,
+        )
+
+        signoff = SignOffResult(approved=True)
+        if signoff_result.success:
+            signoff = parse_signoff_output(signoff_result.result_text)
+            logger.info("WI #%d: Sign-off — approved=%s, summary=%s", wi_id, signoff.approved, signoff.summary[:100])
+        else:
+            logger.warning("WI #%d: Sign-off phase failed (continuing): %s", wi_id, signoff_result.stderr[:300])
+
+        if not signoff.approved:
+            logger.warning("WI #%d: Project Leader did NOT approve. Issues: %s", wi_id, signoff.issues)
+
+        # Clean up agent files before committing so they don't end up in the PR
+        cleanup_agents_from_worktree(worktree_dir)
+
+        # ── Step 8: Commit and push ─────────────────────────────────────
+        logger.info("WI #%d [step 8/10]: committing and pushing to branch '%s'", wi_id, branch)
         files_changed = await commit_and_push(
             worktree_dir, branch,
             f"autocode: {title} (#{wi_id})",
@@ -504,19 +585,16 @@ async def _run_coding_oneshot(
         )
 
         if files_changed == 0:
-            logger.info("WI #%d: no file changes after Claude Code run", wi_id)
+            logger.info("WI #%d: no file changes after multi-agent pipeline", wi_id)
             return PipelineResult(
-                status="no_changes",
-                work_item_id=wi_id,
-                work_item_title=title,
-                branch_name=branch,
-                claude_output=coding_result.stdout[:2000],
+                status="no_changes", work_item_id=wi_id, work_item_title=title,
+                branch_name=branch, claude_output=plan.plan_summary,
             )
 
         logger.info("WI #%d: pushed %d file(s) to branch '%s'", wi_id, files_changed, branch)
 
-        # Step 6: Create draft PR
-        logger.info("WI #%d [step 6/7]: creating draft PR '%s' -> '%s'", wi_id, branch, default_branch)
+        # ── Step 9: Create draft PR ─────────────────────────────────────
+        logger.info("WI #%d [step 9/10]: creating draft PR '%s' -> '%s'", wi_id, branch, default_branch)
         repos = await devops_client.list_repositories(config.project)
         repo_id = None
         for r in repos:
@@ -528,18 +606,20 @@ async def _run_coding_oneshot(
         if not repo_id:
             logger.warning("WI #%d: could not find repo ID for '%s' — PR not created", wi_id, repo)
         if repo_id:
+            pr_description = build_pr_description_with_agents(
+                wi_id, title, description, files_changed, plan, review, signoff,
+            )
             pr_data = await devops_client.create_pull_request(
                 project=config.project,
                 repo_id=repo_id,
                 source_branch=branch,
                 target_branch=default_branch,
                 title=f"autocode: {title} (#{wi_id})",
-                description=_build_pr_description(wi_id, title, description, files_changed),
+                description=pr_description,
                 work_item_ids=[wi_id],
                 is_draft=True,
             )
             pr_id = pr_data.get("pullRequestId", "")
-            # Build web URL
             web_url = pr_data.get("url", "")
             if web_url and "/_apis/" in web_url:
                 base = web_url.split("/_apis/")[0]
@@ -549,9 +629,9 @@ async def _run_coding_oneshot(
 
             logger.info("WI #%d: draft PR created — id=%s, url=%s", wi_id, pr_id, pr_url)
 
-            # Step 7: Update work item — comment PR link and move to done state
+            # ── Step 10: Update work item ───────────────────────────────
             done_state = settings.coding_wi_done_state
-            logger.info("WI #%d [step 7/7]: commenting PR link and setting state -> '%s'", wi_id, done_state)
+            logger.info("WI #%d [step 10/10]: commenting PR link and setting state -> '%s'", wi_id, done_state)
             try:
                 await devops_client.update_work_item(
                     config.project, wi_id,
@@ -562,6 +642,17 @@ async def _run_coding_oneshot(
             except Exception:
                 logger.warning("Could not update work item #%d state/comment", wi_id, exc_info=True)
 
+        total_cost = (
+            plan_result.cost_usd + exec_result.cost_usd
+            + review_result.cost_usd + signoff_result.cost_usd
+        )
+        logger.info(
+            "WI #%d: multi-agent pipeline complete — "
+            "specialist=%s, qa_score=%d, approved=%s, files=%d, cost=$%.4f",
+            wi_id, plan.specialist, review.quality_score,
+            signoff.approved, files_changed, total_cost,
+        )
+
         return PipelineResult(
             status="success",
             work_item_id=wi_id,
@@ -569,10 +660,11 @@ async def _run_coding_oneshot(
             branch_name=branch,
             pr_url=pr_url,
             files_changed=files_changed,
-            claude_output=coding_result.stdout[:2000],
+            claude_output=plan.plan_summary,
         )
 
     finally:
+        cleanup_agents_from_worktree(worktree_dir)
         await cleanup_worktree(repo_dir, branch)
 
 
@@ -633,7 +725,8 @@ def _notify_result(
             text = (
                 f":white_check_mark: *Coding complete: #{result.work_item_id} {result.work_item_title}*\n"
                 f"Branch: `{result.branch_name}` | Files: {result.files_changed} | "
-                f"Duration: {result.duration_seconds}s"
+                f"Duration: {result.duration_seconds}s\n"
+                f"Pipeline: Project Leader -> Specialist -> QA -> Sign-off"
             )
             if result.pr_url:
                 text += f"\nDraft PR: {result.pr_url}"
@@ -757,10 +850,9 @@ async def _run_coding_iterative(
     channel_id: str = "",
     thread_ts: str = "",
 ) -> PipelineResult:
-    """Interactive coding: clone, worktree, run Claude Code, classify, possibly wait."""
+    """Interactive multi-agent coding: plan -> execute -> classify -> possibly wait -> review."""
     from src.coding.classifier import classify_output
 
-    org = devops_config.organization
     creds = await _build_git_credentials(devops_config)
 
     # Step 1-3: Clone, detect branch, create worktree
@@ -768,33 +860,68 @@ async def _run_coding_iterative(
     default_branch = await get_default_branch(repo_dir)
     worktree_dir = await create_worktree(repo_dir, branch, f"origin/{default_branch}")
 
+    # Copy agent definitions into worktree
+    copy_agents_to_worktree(worktree_dir)
+
     # Step 4: Pre-fetch KB context
     kb_context = await _fetch_kb_context(title, description)
 
-    # Step 5: Run Claude Code with KB-augmented prompt
-    prompt = _build_prompt(wi_id, title, description, kb_context=kb_context)
-    coding_result: CodingResult = await run_claude_code(worktree_dir, prompt)
+    # ── Phase 1: Project Leader — Planning ──────────────────────────
+    logger.info("WI #%d [interactive]: Phase 1 — Project Leader planning", wi_id)
+    plan_prompt = build_planning_prompt(wi_id, title, description, kb_context=kb_context)
+    plan_result: CodingResult = await run_claude_code(
+        worktree_dir, plan_prompt,
+        agent="project-leader", max_turns=25,
+    )
 
-    if not coding_result.success:
+    if not plan_result.success:
+        cleanup_agents_from_worktree(worktree_dir)
         await cleanup_worktree(repo_dir, branch)
         return PipelineResult(
-            status="error",
-            work_item_id=wi_id,
-            work_item_title=title,
-            branch_name=branch,
-            claude_output=coding_result.stdout[:2000],
-            error_message=coding_result.stderr[:500] or f"Exit code {coding_result.exit_code}",
+            status="error", work_item_id=wi_id, work_item_title=title,
+            branch_name=branch, claude_output=plan_result.result_text[:2000],
+            error_message=f"Planning failed: {plan_result.stderr[:500] or f'Exit {plan_result.exit_code}'}",
         )
 
-    # Step 6: Classify output
+    plan = parse_plan_output(plan_result.result_text)
+    logger.info("WI #%d [interactive]: Plan ready — specialist=%s", wi_id, plan.specialist)
+
+    # Notify Slack about the plan
+    if slack_client and channel_id:
+        try:
+            plan_text = f":clipboard: *Plan for #{wi_id}: {title}*\nSpecialist: `{plan.specialist}`\n"
+            if plan.steps:
+                plan_text += "\n".join(f"  {i}. {s}" for i, s in enumerate(plan.steps, 1))
+            slack_client.chat_postMessage(
+                channel=channel_id, text=plan_text, thread_ts=thread_ts or None,
+            )
+        except Exception:
+            logger.debug("Failed to post plan to Slack thread")
+
+    # ── Phase 2: Specialist — Execution ─────────────────────────────
+    logger.info("WI #%d [interactive]: Phase 2 — %s executing", wi_id, plan.specialist)
+    exec_prompt = build_execution_prompt(wi_id, title, description, plan)
+    coding_result: CodingResult = await run_claude_code(
+        worktree_dir, exec_prompt,
+        agent=plan.specialist, max_turns=50,
+    )
+
+    if not coding_result.success:
+        cleanup_agents_from_worktree(worktree_dir)
+        await cleanup_worktree(repo_dir, branch)
+        return PipelineResult(
+            status="error", work_item_id=wi_id, work_item_title=title,
+            branch_name=branch, claude_output=coding_result.result_text[:2000],
+            error_message=f"Execution failed ({plan.specialist}): {coding_result.stderr[:500] or f'Exit {coding_result.exit_code}'}",
+        )
+
+    # Classify output — specialist may have questions
     classification = await classify_output(coding_result.stdout)
 
     if classification.action == "has_questions":
-        # Save state — worktree persists, session in DB
-        # Post questions to Slack thread
         questions_text = "\n".join(f"  - {q}" for q in classification.questions) if classification.questions else ""
         msg = (
-            f":thinking_face: *Claude Code has questions about #{wi_id}: {title}*\n"
+            f":thinking_face: *{plan.specialist} has questions about #{wi_id}: {title}*\n"
             f"{classification.summary}\n"
         )
         if questions_text:
@@ -822,10 +949,35 @@ async def _run_coding_iterative(
             slack_thread_ts=thread_ts or reply_ts,
         )
 
-    # Complete — commit, PR, cleanup (same as oneshot steps 5-7)
+    # ── Phase 3 & 4: QA Review + Project Leader Sign-off ────────────
+    logger.info("WI #%d [interactive]: Phase 3 — QA review", wi_id)
+    review_prompt = build_review_prompt(wi_id, title, plan)
+    review_result: CodingResult = await run_claude_code(
+        worktree_dir, review_prompt,
+        agent="quality-assurance", max_turns=25,
+    )
+    review = ReviewResult()
+    if review_result.success:
+        review = parse_review_output(review_result.result_text)
+
+    logger.info("WI #%d [interactive]: Phase 4 — Project Leader sign-off", wi_id)
+    signoff_prompt = build_signoff_prompt(wi_id, title, plan, review)
+    signoff_result: CodingResult = await run_claude_code(
+        worktree_dir, signoff_prompt,
+        agent="project-leader", max_turns=20,
+    )
+    signoff = SignOffResult(approved=True)
+    if signoff_result.success:
+        signoff = parse_signoff_output(signoff_result.result_text)
+
+    # Clean up agents before finalizing
+    cleanup_agents_from_worktree(worktree_dir)
+
+    # Complete — commit, PR, cleanup
     return await _finalize_and_pr(
         config, repo, wi_id, title, description, branch,
         worktree_dir, coding_result, creds, devops_client, devops_config,
+        plan=plan, review=review, signoff=signoff,
     )
 
 
@@ -841,12 +993,18 @@ async def _finalize_and_pr(
     creds: GitCredentials,
     devops_client,
     devops_config,
+    plan: PlanResult | None = None,
+    review: ReviewResult | None = None,
+    signoff: SignOffResult | None = None,
 ) -> PipelineResult:
     """Commit, push, create draft PR, update WI, cleanup worktree."""
     repo_dir = worktree_dir.rsplit("/.worktrees/", 1)[0] if "/.worktrees/" in worktree_dir.replace("\\", "/") else worktree_dir
     default_branch = await get_default_branch(repo_dir)
 
     try:
+        # Clean up agent files before commit so they don't end up in the PR
+        cleanup_agents_from_worktree(worktree_dir)
+
         files_changed = await commit_and_push(
             worktree_dir, branch,
             f"autocode: {title} (#{wi_id})",
@@ -862,7 +1020,7 @@ async def _finalize_and_pr(
                 claude_output=coding_result.stdout[:2000] if coding_result else "",
             )
 
-        # Create draft PR
+        # Create draft PR — use agent-enhanced description if available
         repos = await devops_client.list_repositories(config.project)
         repo_id = None
         for r in repos:
@@ -872,13 +1030,20 @@ async def _finalize_and_pr(
 
         pr_url = ""
         if repo_id:
+            if plan and review and signoff:
+                pr_desc = build_pr_description_with_agents(
+                    wi_id, title, description, files_changed, plan, review, signoff,
+                )
+            else:
+                pr_desc = _build_pr_description(wi_id, title, description, files_changed)
+
             pr_data = await devops_client.create_pull_request(
                 project=config.project,
                 repo_id=repo_id,
                 source_branch=branch,
                 target_branch=default_branch,
                 title=f"autocode: {title} (#{wi_id})",
-                description=_build_pr_description(wi_id, title, description, files_changed),
+                description=pr_desc,
                 work_item_ids=[wi_id],
                 is_draft=True,
             )
