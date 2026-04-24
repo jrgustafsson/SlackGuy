@@ -50,7 +50,11 @@ async def run_task(config: TaskConfig, slack_client=None) -> TaskRunResult:
         data = await _gather_data(config)
     except Exception as e:
         logger.warning("Task '%s': data gathering failed: %s", config.name, e, exc_info=True)
-        result = TaskRunResult(status="error", error_message=str(e)[:500])
+        error_message = str(e)[:500]
+        alerted = False
+        if slack_client and config.target_channel:
+            alerted = await _post_failure(slack_client, config, error_message)
+        result = TaskRunResult(status="error", error_message=error_message, alerted=alerted)
         await _record_run(config.name, result)
         return result
 
@@ -76,7 +80,11 @@ async def run_task(config: TaskConfig, slack_client=None) -> TaskRunResult:
         analysis, tokens = await _analyze(config.instruction, data, history=history)
     except Exception as e:
         logger.warning("Task '%s': LLM analysis failed: %s", config.name, e, exc_info=True)
-        result = TaskRunResult(status="error", error_message=str(e)[:500])
+        error_message = str(e)[:500]
+        alerted = False
+        if slack_client and config.target_channel:
+            alerted = await _post_failure(slack_client, config, error_message)
+        result = TaskRunResult(status="error", error_message=error_message, alerted=alerted)
         await _record_run(config.name, result)
         return result
 
@@ -386,6 +394,48 @@ async def _post_alert(
         return True
     except Exception:
         logger.warning("Failed to post task alert to %s", config.target_channel, exc_info=True)
+        return False
+
+
+async def _post_failure(slack_client, config: TaskConfig, reason: str) -> bool:
+    """Post task failure to the target channel."""
+    text = (
+        f":x: *Scheduled Task Failed: {config.name}*\n"
+        f"Attempted to run the scheduled task but failed.\n"
+        f"Reason: `{reason[:1500]}`"
+    )
+
+    context_parts = [f"Type: {config.task_type}"]
+    if config.db_name:
+        context_parts.append(f"DB: {config.db_name}")
+    if config.url:
+        url_display = config.url if len(config.url) <= 60 else config.url[:57] + "..."
+        context_parts.append(f"URL: {url_display}")
+    context_parts.append(f"Schedule: {config.schedule_raw}")
+
+    blocks = [
+        {
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": text},
+        },
+        {
+            "type": "context",
+            "elements": [
+                {"type": "mrkdwn", "text": " | ".join(context_parts)},
+            ],
+        },
+    ]
+
+    try:
+        slack_client.chat_postMessage(
+            channel=config.target_channel,
+            blocks=blocks,
+            text=f"{config.name}: failed - {reason[:200]}",
+        )
+        logger.info("Task failure posted to %s: %s", config.target_channel, config.name)
+        return True
+    except Exception:
+        logger.warning("Failed to post task failure to %s", config.target_channel, exc_info=True)
         return False
 
 
