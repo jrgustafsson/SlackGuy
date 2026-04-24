@@ -58,6 +58,20 @@ def test_parse_weekdays_default():
     assert result.schedule_params == {"day_of_week": "mon-fri", "hour": 9, "minute": 0}
 
 
+def test_parse_every_named_weekday():
+    result = parse_schedule("every Friday at 12:15")
+    assert result is not None
+    assert result.schedule_type == "cron"
+    assert result.schedule_params == {"day_of_week": "fri", "hour": 12, "minute": 15}
+
+
+def test_parse_every_named_weekday_default_time():
+    result = parse_schedule("every mon")
+    assert result is not None
+    assert result.schedule_type == "cron"
+    assert result.schedule_params == {"day_of_week": "mon", "hour": 9, "minute": 0}
+
+
 def test_parse_cron():
     result = parse_schedule("cron 0 */6 * * *")
     assert result is not None
@@ -88,6 +102,7 @@ def test_parse_every_variants():
 def test_intent_task_commands():
     assert classify_intent("task list") == "COMMAND:SCHEDULED_TASK"
     assert classify_intent("task add db every 6h: check device count") == "COMMAND:SCHEDULED_TASK"
+    assert classify_intent("task add db every Friday at 12:15: send report") == "COMMAND:SCHEDULED_TASK"
     assert classify_intent("task remove my-task") == "COMMAND:SCHEDULED_TASK"
     assert classify_intent("task check my-task") == "COMMAND:SCHEDULED_TASK"
     assert classify_intent("task pause my-task") == "COMMAND:SCHEDULED_TASK"

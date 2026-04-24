@@ -170,7 +170,7 @@ def handle_task(text: str, user_id: str, channel_id: str, say, thread_ts=None):
             "• `task update <name> channel #channel`\n"
             "• `task update <name> instruction: <new_text>`\n"
             "\n"
-            "Schedules: `every 5m`, `every 6h`, `daily 09:00`, `weekdays 14:00`, `cron 0 */6 * * *`"
+            "Schedules: `every 5m`, `every 6h`, `every Friday at 12:15`, `daily 09:00`, `weekdays 14:00`, `cron 0 */6 * * *`"
         ),
         thread_ts=thread_ts,
     )
@@ -200,7 +200,7 @@ def _handle_add(
     if not parsed:
         say(
             text=f"Could not parse schedule: `{schedule_raw}`\n"
-                 "Try: `every 5m`, `every 6h`, `daily 09:00`, `weekdays 14:00`, `cron 0 */6 * * *`",
+                 "Try: `every 5m`, `every 6h`, `every Friday at 12:15`, `daily 09:00`, `weekdays 14:00`, `cron 0 */6 * * *`",
             thread_ts=thread_ts,
         )
         return

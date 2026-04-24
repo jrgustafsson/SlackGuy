@@ -18,6 +18,13 @@ _WEEKDAYS_RE = re.compile(
     re.IGNORECASE,
 )
 
+_WEEKLY_DAY_RE = re.compile(
+    r"^every\s+"
+    r"(monday|mon|tuesday|tue|tues|wednesday|wed|thursday|thu|thur|thurs|friday|fri|saturday|sat|sunday|sun)"
+    r"(?:\s+(?:at\s+)?(\d{1,2}):(\d{2}))?$",
+    re.IGNORECASE,
+)
+
 _CRON_RE = re.compile(
     r"^cron\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)$",
     re.IGNORECASE,
@@ -26,6 +33,26 @@ _CRON_RE = re.compile(
 # Limits
 MIN_INTERVAL_MINUTES = 1
 MAX_INTERVAL_DAYS = 30
+
+_DAY_ALIASES = {
+    "monday": "mon",
+    "mon": "mon",
+    "tuesday": "tue",
+    "tue": "tue",
+    "tues": "tue",
+    "wednesday": "wed",
+    "wed": "wed",
+    "thursday": "thu",
+    "thu": "thu",
+    "thur": "thu",
+    "thurs": "thu",
+    "friday": "fri",
+    "fri": "fri",
+    "saturday": "sat",
+    "sat": "sat",
+    "sunday": "sun",
+    "sun": "sun",
+}
 
 
 @dataclass
@@ -81,6 +108,21 @@ def parse_schedule(raw: str) -> ParsedSchedule | None:
             "cron",
             {"day_of_week": "mon-fri", "hour": hour, "minute": minute},
             f"weekdays at {hour:02d}:{minute:02d}",
+        )
+
+    # "every Friday" or "every Friday at 12:15"
+    m = _WEEKLY_DAY_RE.match(raw)
+    if m:
+        day_raw = m.group(1).lower()
+        day = _DAY_ALIASES[day_raw]
+        hour = int(m.group(2)) if m.group(2) else 9
+        minute = int(m.group(3)) if m.group(3) else 0
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            return None
+        return ParsedSchedule(
+            "cron",
+            {"day_of_week": day, "hour": hour, "minute": minute},
+            f"every {day.capitalize()} at {hour:02d}:{minute:02d}",
         )
 
     # "cron 0 */6 * * *" — raw cron expression (minute hour day month day_of_week)
